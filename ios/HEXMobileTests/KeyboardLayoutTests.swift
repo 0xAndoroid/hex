@@ -222,10 +222,10 @@ final class KeyboardLayoutTests: XCTestCase {
         )
     }
 
-    /// The split keyboard on the Duo unfolded upright: Apple's row 1, keys and strip (iOS 27.2
-    /// simulator, keyboard at x = 75 pt on the 951 pt screen), G and V on both halves, and,
-    /// unlike Apple's, every row on row 1's columns with shift and delete on row 4's inner ends.
-    func testSplitIsAGridOnApplesRowOne() {
+    /// The split keyboard on the Duo unfolded upright: Apple's split keyboard's letter rows, keys
+    /// and strip (iOS 27.2 simulator, keyboard at x = 75 pt on the 951 pt screen), G and V on
+    /// both halves, and, unlike Apple's, shift and delete on row 4's inner ends.
+    func testSplitKeepsApplesLetterRowsWithThumbKeys() {
         let layout = KeyboardLayout(width: 801, posture: .unfoldedWide, windowInset: 75)
         XCTAssertTrue(layout.isSplit)
         func half(_ row: Int, right: Bool) -> [String] {
@@ -241,7 +241,7 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(half(3, right: false), ["123", "space", "shift"])
         XCTAssertEqual(half(3, right: true), ["delete", "space", "return"])
         // Apple's keycaps, in screen points (keyboard at 75): q 85.3, t ends 359.3, y 591.3,
-        // p ends 865.3.
+        // p ends 865.3, a 114, the right G 563, z 171.
         func x(_ label: String, right: Bool = false) -> CGRect {
             layout.keys.first { $0.label == label && ($0.frame.midX > layout.split!.middle) == right }!.frame.offsetBy(dx: 75, dy: 0)
         }
@@ -249,12 +249,10 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(x("t").maxX, 359.3, accuracy: 1)
         XCTAssertEqual(x("y", right: true).minX, 591.3, accuracy: 1)
         XCTAssertEqual(x("p", right: true).maxX, 865.3, accuracy: 1)
+        XCTAssertEqual(x("a").minX, 114, accuracy: 1.5)
+        XCTAssertEqual(x("g", right: true).minX, 563, accuracy: 1)
+        XCTAssertEqual(x("z").minX, 171, accuracy: 1)
         XCTAssertEqual(x("q").width, 46.3, accuracy: 0.01)
-        // The rows below keep row 1's columns: a and z under q, the right G under y, m under p.
-        XCTAssertEqual(x("a").minX, x("q").minX, accuracy: 0.001)
-        XCTAssertEqual(x("z").minX, x("q").minX, accuracy: 0.001)
-        XCTAssertEqual(x("g", right: true).minX, x("y", right: true).minX, accuracy: 0.001)
-        XCTAssertEqual(x("m", right: true).maxX, x("p", right: true).maxX, accuracy: 0.001)
         // Shift under t and delete under y, one key wide.
         XCTAssertEqual(x("shift").minX, x("t").minX, accuracy: 0.001)
         XCTAssertEqual(x("shift").width, x("t").width, accuracy: 0.001)
@@ -1068,9 +1066,14 @@ final class KeyboardLayoutTests: XCTestCase {
     /// the globe and the Hex key; no emoji key; the right space bar at least a key wide; no row
     /// reaching past the halves' outer edges or into the middle.
     func testSplitThumbKeysKeepDeleteInOnePlace() throws {
+        // English's: one key wide at the halves' inner ends (where row 1's halves are six keys,
+        // German's own and the like, a column short of them).
         let english = KeyboardLayout(width: 801, posture: .unfoldedWide, windowInset: 75)
         let reference = try XCTUnwrap(english.key(.delete)?.frame)
         let referenceShift = try XCTUnwrap(english.key(.shift)?.frame)
+        XCTAssertEqual(reference.minX, english.split?.rightEdge ?? 0, accuracy: 0.001)
+        XCTAssertEqual(referenceShift.maxX, english.split?.leftEdge ?? 0, accuracy: 0.001)
+        XCTAssertEqual(reference.width, SplitGeometry.keyWidth, accuracy: 0.001)
         XCTAssertEqual(referenceShift.width, SplitGeometry.keyWidth, accuracy: 0.001)
         let pageKeys: [KeyboardLayer: KeyKind] = [.letters: .shift, .numbers: .layerSwitch(.symbols), .symbols: .layerSwitch(.numbers)]
         for language in KeyboardLanguage.allCases {
@@ -1091,11 +1094,6 @@ final class KeyboardLayoutTests: XCTestCase {
                                 XCTAssertEqual(delete.row, 3, label)
                                 let thumb = try XCTUnwrap(layout.keys.first { $0.kind == pageKeys[layer] && $0.row == 3 }, label)
                                 XCTAssertEqual(thumb.frame, referenceShift, label)
-                                // At the halves' inner ends, or a column short of them where row 1's
-                                // halves are six keys (German, Russian, Ukrainian).
-                                let sixKeyHalves = split.rightEdge < reference.minX - 1
-                                XCTAssertEqual(delete.frame.minX, split.rightEdge + (sixKeyHalves ? SplitGeometry.pitch : 0), accuracy: 0.001, label)
-                                XCTAssertEqual(thumb.frame.maxX, split.leftEdge - (sixKeyHalves ? SplitGeometry.pitch : 0), accuracy: 0.001, label)
                                 XCTAssertNil(layout.key(.emoji), label)
                                 XCTAssertTrue(layout.keys.filter { $0.row == 2 }.allSatisfy { $0.character != nil }, "\(label): row 3 is letters only")
                                 let row4 = layout.keys.filter { $0.row == 3 }.sorted { $0.frame.minX < $1.frame.minX }
@@ -1162,6 +1160,28 @@ final class KeyboardLayoutTests: XCTestCase {
                     let point = CGPoint(x: key.frame.midX, y: key.frame.midY)
                     XCTAssertEqual(layout.unsplit(point).x, centre.x, accuracy: SplitGeometry.keyWidth / 2, "\(label): \(letter)")
                     XCTAssertEqual(layout.joinedForSwipe(point).x, centre.x, accuracy: SplitGeometry.keyWidth / 2, "\(label): \(letter) swiped")
+                }
+            }
+        }
+        // The decoders move the whole right half by one distance, so keys drawn one above the
+        // other there stay one above the other for them, and a tap on the right space bar under a
+        // row 3 letter reads under that letter.
+        for language in KeyboardLanguage.allCases {
+            for letters in language.letterLayouts {
+                let layout = KeyboardLayout(width: 801, language: language, letters: letters, posture: .unfoldedWide, windowInset: 75)
+                let label = "\(language) \(letters)"
+                let split = try XCTUnwrap(layout.split)
+                let shift = split.joins[0].shift
+                for join in split.joins {
+                    XCTAssertEqual(join.shift, shift, accuracy: 0.001, label)
+                }
+                let space = try XCTUnwrap(layout.keys.first { $0.kind == .space && $0.frame.midX > split.middle }, label)
+                for key in layout.keys where key.row >= 0 && key.frame.midX > split.middle {
+                    let centre = CGPoint(x: key.frame.midX, y: key.frame.midY)
+                    XCTAssertEqual(centre.x - layout.unsplit(centre).x, shift, accuracy: 0.001, "\(label): \(key.label)")
+                    guard key.row == 2, key.character != nil, space.frame.minX...space.frame.maxX ~= key.frame.midX else { continue }
+                    let below = CGPoint(x: key.frame.midX, y: space.frame.midY)
+                    XCTAssertEqual(layout.unsplit(below).x, layout.unsplit(centre).x, accuracy: 0.001, "\(label): space under \(key.label)")
                 }
             }
         }

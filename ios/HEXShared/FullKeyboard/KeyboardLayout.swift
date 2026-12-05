@@ -1270,11 +1270,12 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     /// Touches right of this belong to the right half.
     var middle: CGFloat { (leftEdge + rightEdge) / 2 }
 
-    /// How one row's halves read as one row for the decoders. Rows differ in their halves' inner
-    /// edges and in whether they share a key, so each row has its own `shift`: the right half
-    /// moves left until its first key lands on the left half's copy of a key on both halves
+    /// How one row's halves read as one row for the decoders: the right half moves left by
+    /// `shift`, until its first key lands on the left half's copy of a key on both halves
     /// (QWERTY's G and V), or one pitch past the left half's last key where the row shares none
-    /// (Dvorak's F after Y, D after I, B after X).
+    /// (Dvorak's F after Y). `KeyboardLayout.buildSplitKeys` sets each row in from the sides so
+    /// that every row's `shift` is the same; the rows' inner edges, which the middle between
+    /// the halves maps onto (`joinedForSwipe`), still differ.
     struct Join: Equatable, Sendable {
         /// The left half's last keycap's right edge and the right half's first keycap's left edge.
         let leftEnd: CGFloat
@@ -1286,7 +1287,7 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     }
 
     /// The join of the row whose touch band holds `y`; row 1's elsewhere (the strip, the number
-    /// row, and the space bars, which meet where row 1's halves do).
+    /// row and row 4), whose `shift` is every row's.
     func join(atY y: CGFloat) -> Join {
         joins.first { $0.minY <= y && y < $0.maxY } ?? joins[0]
     }

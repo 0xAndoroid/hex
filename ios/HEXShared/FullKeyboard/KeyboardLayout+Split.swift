@@ -2,11 +2,11 @@ import CoreGraphics
 
 /// The split keyboard: each half laid out and tiled with its own touch targets.
 extension KeyboardLayout {
-    /// The split keyboard: each half's rows on one grid from the keyboard's side with Apple's
-    /// key sizes, so its columns line up and no row steps inward; shift (or the 123 pages' page
-    /// key) and delete as thumb keys at row 4's inner ends, delete in the one place on every
-    /// layout and page; two space bars; and touch targets that tile each half but leave the
-    /// middle to no key. No emoji key: its room is the left space bar's.
+    /// The split keyboard: the unsplit keyboard's rows cut down the middle, each half pushed to
+    /// the keyboard's side with Apple's key sizes; shift (or the 123 pages' page key) and delete
+    /// as thumb keys at row 4's inner ends, delete in the one place on every layout and page;
+    /// two space bars; and touch targets that tile each half but leave the middle to no key. No
+    /// emoji key: its room is the left space bar's.
     static func buildSplitKeys(
         width: CGFloat,
         metrics m: KeyboardMetrics,
@@ -35,18 +35,19 @@ extension KeyboardLayout {
             let h = row == numberRowIndex ? m.numberRowHeight : m.keyHeight
             drawn.append((kind, row, CGRect(x: x, y: rowY(row), width: w, height: h), label, rightHalf, shifted))
         }
-        /// One row's halves on the grid: the left half from the keyboard's left side, the right
-        /// half up to its right side. Returns the left half's inner edge and the right half's.
-        func addRow(_ chars: [String], row: Int) -> (CGFloat, CGFloat) {
+        /// One row's halves, `inset` in from each side: the left half from the keyboard's left
+        /// side, the right half up to its right side. Returns the left half's inner edge and the
+        /// right half's.
+        func addRow(_ chars: [String], row: Int, inset: CGFloat = 0) -> (CGFloat, CGFloat) {
             let (l, r) = G.halves(chars)
             for (i, ch) in l.enumerated() {
-                add(.character(ch), row: row, x: left + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
+                add(.character(ch), row: row, x: left + inset + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
             }
-            let rStart = right - CGFloat(r.count) * p + G.gap
+            let rStart = right - inset - CGFloat(r.count) * p + G.gap
             for (i, ch) in r.enumerated() {
                 add(.character(ch), row: row, x: rStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: true, shifted: shiftedSymbols[ch])
             }
-            return (left + CGFloat(l.count) * p - G.gap, rStart)
+            return (left + inset + CGFloat(l.count) * p - G.gap, rStart)
         }
 
         // The number row: 1 to 5 and 6 to 0 over row 1's halves.
@@ -55,9 +56,15 @@ extension KeyboardLayout {
             _ = addRow(numberRowDigits, row: numberRowIndex)
         }
 
-        let (leftEdge, rightEdge) = addRow(rows[0], row: 0)
-        let edges1 = addRow(rows[1], row: 1)
-        let edges2 = addRow(rows[2], row: 2)
+        // Rows 1 to 3: a row shorter than the longest sits in from each side by half the
+        // difference in keys, as the unsplit keyboard centres it, so every row's right half is
+        // the same distance from where it would join its left half (`SplitGeometry.Join`) and
+        // the decoders read the halves as one keyboard. Rows of one length make a straight grid
+        // (Dvorak's ten, ten and ten); QWERTY's ten, nine and seven step in half a key and a key
+        // and a half, as on Apple's split keyboard.
+        let longest = rows.map(\.count).max() ?? 0
+        let edges = rows.indices.map { addRow(rows[$0], row: $0, inset: CGFloat(longest - rows[$0].count) / 2 * p) }
+        let (leftEdge, rightEdge) = edges[0]
 
         // Row 4's halves are five columns wide whatever rows 1 to 3 hold (the six-key halves of
         // German's, the Nordic, Russian and Ukrainian layouts reach a column further in), so its
@@ -143,11 +150,11 @@ extension KeyboardLayout {
             let hitFrame = CGRect(x: target.minX, y: target.minY, width: target.width, height: top - target.minY)
             keys.append(KeyboardKey(kind: .hex, row: -1, frame: frame, hitFrame: hitFrame, label: "hex"))
         }
-        let joins = [(leftEdge, rightEdge), edges1, edges2].enumerated().map { row, edges in
+        let joins = edges.enumerated().map { row, ends in
             let (l, r) = G.halves(rows[row])
             let band = keys.first { $0.row == row }?.hitFrame ?? .zero
-            let lands = l.last == r.first ? edges.0 - G.keyWidth : edges.0 + G.gap
-            return G.Join(leftEnd: edges.0, rightStart: edges.1, shift: edges.1 - lands, minY: band.minY, maxY: band.maxY)
+            let lands = l.last == r.first ? ends.0 - G.keyWidth : ends.0 + G.gap
+            return G.Join(leftEnd: ends.0, rightStart: ends.1, shift: ends.1 - lands, minY: band.minY, maxY: band.maxY)
         }
         return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, joins: joins))
     }
