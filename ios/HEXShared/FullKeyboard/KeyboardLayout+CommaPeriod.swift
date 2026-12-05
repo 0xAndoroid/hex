@@ -10,7 +10,9 @@ nonisolated extension KeyboardLayout {
         keyWidth: CGFloat,
         gap: CGFloat
     ) -> (space: CGRect, key: CGRect)? {
-        guard space.width >= 2 * keyWidth + gap else { return nil }
+        // A bar left exactly a letter wide counts (to a thousandth of a point), however the
+        // widths that made it round.
+        guard space.width >= 2 * keyWidth + gap - 0.001 else { return nil }
         let remaining = space.width - keyWidth - gap
         if trailing {
             return (

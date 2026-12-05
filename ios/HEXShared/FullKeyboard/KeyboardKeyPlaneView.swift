@@ -230,9 +230,9 @@ final class KeyboardKeyPlaneView: UIView {
                 context.fillKeycap(frame, fill: lit ? palette.keyHeldFill : palette.keyFill, shadow: palette.keyShadow, radius: radius)
                 guard showGlyphs() else { continue }
                 var style = isLandscape
-                    ? (key.label == "123" && key.row == 3 ? LabelStyle(size: 15.5, weight: UIFont.Weight(rawValue: -0.05), yOffset: 0)
+                    ? (key.label == "#+=" ? LabelStyle(size: 12.25, weight: UIFont.Weight(rawValue: 0.2), yOffset: -1.33)
+                        : key.label == "123" && key.row == 3 ? LabelStyle(size: 15.5, weight: UIFont.Weight(rawValue: -0.05), yOffset: 0)
                         : key.row == 3 ? LabelStyle(size: 17.75, weight: UIFont.Weight(rawValue: 0.08), yOffset: -0.83)
-                        : key.label == "#+=" ? LabelStyle(size: 12.25, weight: UIFont.Weight(rawValue: 0.2), yOffset: -1.33)
                         : LabelStyle(size: 15.5, weight: UIFont.Weight(rawValue: -0.05), yOffset: 0))
                     : key.label == "#+=" ? LabelStyle.symbolsPageKey
                     : key.row == 3 ? LabelStyle.pageKey
@@ -575,7 +575,7 @@ final class KeyboardKeyPlaneView: UIView {
         ]
         /// 123 and ABC on row 4: 17.75 pt (Hex drew 15.5).
         static let pageKey = LabelStyle(size: 17.75, weight: UIFont.Weight(rawValue: 0.06), yOffset: -1)
-        /// #+= on row 3 (on the split keyboard, row 4's thumb key): small, 12.25 pt and heavier.
+        /// #+= on row 3 (on the Duo, row 4's): small, 12.25 pt and heavier.
         static let symbolsPageKey = LabelStyle(size: 12.25, weight: UIFont.Weight(rawValue: 0.2), yOffset: -0.33)
     }
 

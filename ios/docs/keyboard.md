@@ -992,7 +992,9 @@ half's, each bar keeping its inner edge. Neither is added unless the bar still h
 letter-wide space after them (on an upright iPhone showing both the globe and emoji keys
 with the Hex key beside space there isn't room, so they're skipped; on the Duo's split
 keyboard the left bar beside the globe and shift is too short for the comma, so only the
-period is added there). They type `,` and `.`
+period is added there; on the Duo's other keyboards, with the Hex key in the row too, the bar
+keeps exactly one letter's width between them). A bar left exactly a letter wide counts,
+to a thousandth of a point. They type `,` and `.`
 with shift on too (they have no shifted symbols). The 123 and #+= pages, a URL, email or web
 search field (each keeps its own `.`, so there is never a second one), an iPad, and English's Dvorak letters,
 whose row 1 has both, are unchanged. Off, every layout is key for key the one it
@@ -1380,7 +1382,9 @@ Hex's panel or search (Apple's emoji keyboard stays a globe press away); the sug
 need neither. The dictation bar has no strip, so Settings shows only Emoji key while the
 full keyboard is off. An emoji key
 right of 123 (after the globe) in text and web search fields, not web address, email or
-ASCII-only ones, and not on the Duo's split keyboard (Split keyboard). It opens a panel in place of the strip and the keys: a row of
+ASCII-only ones, and not on the Duo's split keyboard (Split keyboard); on the Duo's other
+keyboards only where iOS shows no globe, in the globe's column (Shift and delete on the
+Duo's bottom row). It opens a panel in place of the strip and the keys: a row of
 emoji for the text before the cursor, then a grid that scrolls sideways through
 Frequently used (eight columns: your emoji, then common ones) and the eight
 categories, at the system emoji keyboard's 46 pt pitch, with ABC, the categories and

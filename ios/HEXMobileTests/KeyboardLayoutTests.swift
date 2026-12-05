@@ -1234,6 +1234,50 @@ final class KeyboardLayoutTests: XCTestCase {
         }
     }
 
+    /// On the Duo the number row and Labs › Comma and period keys leave shift and delete where
+    /// they are: the number row moves every row down by its pitch and nothing sideways, and the
+    /// comma and period come out of the space bar's ends, one letter wide each, wherever the bar
+    /// keeps a letter-wide space after them (with the Hex key in the row too, exactly that).
+    func testDuoNumberRowAndCommaPeriodKeysKeepShiftAndDelete() throws {
+        for (width, orientation, posture, inset, joins) in [
+            (CGFloat(452), KeyboardOrientation.portrait, KeyboardPosture.cover, CGFloat(7), false),
+            (528, .landscape, .cover, 75, false),
+            (655, .portrait, .unfoldedTall, 7, false),
+            (801, .portrait, .unfoldedWide, 75, true),
+        ] {
+            for placement in HexKeyPlacement.allCases {
+                func layout(numberRow: Bool = false, commaPeriod: Bool = false) -> KeyboardLayout {
+                    KeyboardLayout(
+                        width: width, orientation: orientation, showsGlobe: true, posture: posture, windowInset: inset,
+                        hexPlacement: placement, numberRow: numberRow, joinsUnfoldedKeyboard: joins, commaPeriodKeys: commaPeriod
+                    )
+                }
+                let plain = layout(), numbers = layout(numberRow: true), punctuation = layout(commaPeriod: true)
+                let label = "\(describe(plain)) \(placement)"
+                let pitch = numbers.metrics.numberRowPitch
+                XCTAssertGreaterThan(pitch, 0, label)
+                for kind in [KeyKind.shift, .delete, .space, .returnKey] {
+                    let base = try XCTUnwrap(plain.key(kind), "\(label) \(kind)").frame
+                    let moved = try XCTUnwrap(numbers.key(kind), "\(label) \(kind)").frame
+                    XCTAssertEqual(moved.minX, base.minX, "\(label) \(kind)")
+                    XCTAssertEqual(moved.size, base.size, "\(label) \(kind)")
+                    XCTAssertEqual(moved.minY, base.minY + pitch, accuracy: 0.001, "\(label) \(kind)")
+                }
+                XCTAssertEqual(punctuation.key(.shift)?.frame, plain.key(.shift)?.frame, label)
+                XCTAssertEqual(punctuation.key(.delete)?.frame, plain.key(.delete)?.frame, label)
+                let bar = try XCTUnwrap(plain.key(.space)).frame
+                let comma = try XCTUnwrap(punctuation.key(.character(",")), label).frame
+                let period = try XCTUnwrap(punctuation.key(.character(".")), label).frame
+                let space = try XCTUnwrap(punctuation.key(.space)).frame
+                XCTAssertEqual(comma.minX, bar.minX, accuracy: 0.001, label)
+                XCTAssertEqual(period.maxX, bar.maxX, accuracy: 0.001, label)
+                XCTAssertEqual(comma.width, plain.letterWidth, accuracy: 0.001, label)
+                XCTAssertEqual(period.width, plain.letterWidth, accuracy: 0.001, label)
+                XCTAssertGreaterThanOrEqual(space.width, plain.letterWidth - 0.001, label)
+            }
+        }
+    }
+
     /// On the Duo Dvorak's rows are one grid, and the decoders read them as drawn: each
     /// letter's centre for spatial autocorrect and swipe typing is its keycap's, under row 1's
     /// key in the column autocorrect's neighbouring-key cost gives it
