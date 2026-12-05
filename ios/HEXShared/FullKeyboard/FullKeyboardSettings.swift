@@ -65,9 +65,6 @@ struct FullKeyboardSettings {
     /// Simulator scenes pass `--join-unfolded-keyboard on` (or `off`) for Settings ›
     /// Labs › Join the keyboard when unfolded.
     static let joinUnfoldedKeyboardLaunchArgument = "--join-unfolded-keyboard"
-    /// Simulator scenes pass `--experiment-dvorak-punctuation` for Settings › Labs ›
-    /// Dvorak punctuation keys.
-    static let dvorakPunctuationLaunchArgument = "--experiment-dvorak-punctuation"
     /// Simulator scenes pass `--experiment-comma-period-keys` for Settings › Labs ›
     /// Comma and period keys.
     static let commaPeriodKeysLaunchArgument = "--experiment-comma-period-keys"
@@ -104,7 +101,6 @@ struct FullKeyboardSettings {
         static let keyFlicks = "settings.keyboardKeyFlicks"
         static let dictationBarAutoStart = "settings.dictationBarAutoStart"
         static let joinKeyboardWhenUnfolded = "experiments.joinKeyboardWhenUnfolded"
-        static let dvorakPunctuation = "experiments.dvorakPunctuation"
         static let commaPeriodKeys = "experiments.commaPeriodKeys"
         static let quickAccents = "experiments.quickAccents"
         static let emojiShortcodes = "experiments.emojiShortcodes"
@@ -393,18 +389,10 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.joinKeyboardWhenUnfolded) }
     }
 
-    /// Settings › Labs › Dvorak punctuation keys (off by default): English's Dvorak
-    /// letters gain comma and period on row 1, ahead of P, and a semicolon left of the space
-    /// bar, which type `<`, `>` and `:` with shift. Stored as `experiments.dvorakPunctuation`.
-    var dvorakPunctuation: Bool {
-        get { defaults?.bool(forKey: Key.dvorakPunctuation) ?? false }
-        nonmutating set { defaults?.set(newValue, forKey: Key.dvorakPunctuation) }
-    }
-
     /// Settings › Labs › Comma and period keys (off by default): a comma just left of the
     /// space bar and a period just right of it, both a letter wide, on an iPhone's letters page
-    /// in a text field. Where Dvorak punctuation is drawn its row 1 already has both, so they
-    /// aren't added again. Stored as `experiments.commaPeriodKeys`.
+    /// in a text field. Dvorak's row 1 already has both, so they aren't added there. Stored as
+    /// `experiments.commaPeriodKeys`.
     var commaPeriodKeys: Bool {
         get { defaults?.bool(forKey: Key.commaPeriodKeys) ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.commaPeriodKeys) }
@@ -454,7 +442,6 @@ struct FullKeyboardSettings {
     /// the theme it draws,
     /// `--hex-key left|right` for the Hex key's side, `--number-row on|off` for the number row,
     /// `--join-unfolded-keyboard on|off` for the joined keyboard on the Duo unfolded,
-    /// `--experiment-dvorak-punctuation` for the Dvorak punctuation keys,
     /// `--experiment-comma-period-keys` for the comma and period keys, and
     /// `--experiment-quick-accents` for the quick accents.
     func applyLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) {
@@ -474,9 +461,6 @@ struct FullKeyboardSettings {
         }
         if arguments.contains(Self.emojiLettersLaunchArgument) {
             emojiLettersUnderEmojiKey = true
-        }
-        if arguments.contains(Self.dvorakPunctuationLaunchArgument) {
-            dvorakPunctuation = true
         }
         if arguments.contains(Self.commaPeriodKeysLaunchArgument) {
             commaPeriodKeys = true

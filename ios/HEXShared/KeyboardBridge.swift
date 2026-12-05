@@ -93,7 +93,7 @@ nonisolated enum KeyboardLaunchRequest: Equatable, Sendable {
     )
 
     init?(url: URL) {
-        guard url.scheme == "hex-dictation", url.host == "keyboard" else { return nil }
+        guard url.scheme == "ee-andrew-hex", url.host == "keyboard" else { return nil }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let query = components?.queryItems ?? []
 
@@ -154,7 +154,7 @@ nonisolated enum KeyboardLaunchRequest: Equatable, Sendable {
 
     var url: URL {
         var components = URLComponents()
-        components.scheme = "hex-dictation"
+        components.scheme = "ee-andrew-hex"
         components.host = "keyboard"
 
         var items: [URLQueryItem] = []
@@ -491,7 +491,7 @@ nonisolated enum KeyboardFullAccess: Equatable, Sendable {
 
 @MainActor
 struct KeyboardBridge {
-    nonisolated static let appGroup = "group.anomaly.hex.mobile"
+    nonisolated static let appGroup = "group.ee.andrew.hex"
     /// Single cached App Group UserDefaults handle across the app and keyboard extension,
     /// avoiding repeated CFPreferences suite setup on hot paths and timer ticks.
     nonisolated(unsafe) static let sharedDefaults: UserDefaults? = UserDefaults(suiteName: appGroup)

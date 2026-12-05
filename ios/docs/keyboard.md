@@ -93,7 +93,7 @@ is typed, read or logged beyond what Hex already skipped. When iOS prompts
 Allow Paste (read ≥ 0.3 s) or refuses a paste read, the strip shows a
 tappable two-line notice (`Paste without asking` / `Paste from Other Apps ›
 Allow` with a **Settings** chip that routes through
-`hex-dictation://keyboard/paste-settings` straight into `Settings › Apps ›
+`ee-andrew-hex://keyboard/paste-settings` straight into `Settings › Apps ›
 Hex`), and Hex records `keyboard.clipboard.allowPastePrompted` in the App
 Group so Home, Settings › Keyboard, and Setup surface the same one-tap Open
 Settings banner once iOS has created that row. A later fast cross-app paste
@@ -635,19 +635,19 @@ layouts are the same 26 letters in every language, with the language's bottom ro
 Holds and autocorrect stay the language's: English on QWERTZ (the TestFlight request,
 build 56) holds what English QWERTY does, and a plain layout without the language's own
 letter keys holds them right after their base letter, as Apple's does (German QWERTZ:
-A Ä À…, O Ö…, U Ü…; Spanish QWERTY: N Ñ Ń). Apple's Dvorak is P Y F G C R L and delete,
-A O E U I D H T N S from the edge, shift and Q J K X B M W V Z, on keys narrowed so that
-row fits (38.3 pt pitch on a 402 pt iPhone); split on the Duo it keeps delete on row 3
-(Apple's split Dvorak unobserved). Settings › Labs › Dvorak punctuation keys (off by
-default, `experiments.dvorakPunctuation`) puts `,` and `.` ahead of P on row 1, whose nine keys
-narrow to start at the left margin and end at the same delete key, puts `;` just left of the
-space bar where it can give up a letter's width, and types `<`, `>` and `:` with a shift you
-press or caps lock (auto-capitalization leaves the comma); on the split Duo the two
-punctuation keys join only the left half, on a pitch narrowed so it keeps its right edge (its
-top-row keys are narrower), and `;` takes from the left space bar. A URL, email or web search
-field keeps its own `.` key instead of row 1's, and Labs › Comma and period keys adds no second pair
-beside the space bar where this experiment put them on row 1. Off, every layout is key for key
-the one it was. Kept per
+A Ä À…, O Ö…, U Ü…; Spanish QWERTY: N Ñ Ń). Dvorak is the standard layout, not Apple's
+(whose row 1 is P Y F G C R L and delete): `' , . P Y F G C R L` and `A O E U I D H T N S`
+on QWERTY's row-1 columns, and `; Q J K X B M W V Z`, ten keys evenly between shift and
+delete, which keep QWERTY's keycaps, so delete is where it is on every other layout and page
+(the keys narrow instead: 26 pt on the Duo's cover against row 1's 37.5). `'` `,` `.` `;` type
+`"` `<` `>` `:` with a shift you press or caps lock (auto-capitalization leaves the comma).
+The rows are the same in every field (a URL, email or web search field adds its own `.` to the
+bottom row), and Labs › Comma and period keys adds no second pair beside the space bar. Split on
+the Duo it is five and five, `' , . P Y | F G C R L`, `A O E U I | D H T N S`,
+`; Q J K X | B M W V Z`, on the split rows' pitch and offsets, with no key on both halves; so
+its halves are read where they're drawn (`SplitGeometry.sharesMiddleKeys`) rather than pushed
+together, which would land row 2's D on I and row 3's B on J. A docked iPad keeps its own
+`,` and `.` pair keys and Dvorak's letters only. Kept per
 language in the App Group
 (`settings.keyboardLanguages.layouts`, `LanguageSettings.letterLayout(for:)`); unset,
 not offered, or unreadable (an iPhone that keeps the App Group from a keyboard without
@@ -957,8 +957,8 @@ half's, each bar keeping its inner edge. Neither is added unless the bar still h
 letter-wide space after them (on an upright iPhone showing both the globe and emoji keys
 with the Hex key beside space there isn't room, so they're skipped). They type `,` and `.`
 with shift on too (they have no shifted symbols). The 123 and #+= pages, a URL, email or web
-search field (each keeps its own `.`, so there is never a second one), an iPad, and English's Dvorak letters while Dvorak
-punctuation puts both on row 1 are unchanged. Off, every layout is key for key the one it
+search field (each keeps its own `.`, so there is never a second one), an iPad, and English's Dvorak letters,
+whose row 1 has both, are unchanged. Off, every layout is key for key the one it
 was. Unit tests only (`KeyboardLayoutTests`, `FullKeyboardEngineTests`): no CI compiles the
 iOS targets, and no physical iPhone run checks it.
 
@@ -1022,7 +1022,8 @@ than 600 pt (`KeyboardLayout.liveColumn`), ✕ and ✓ at its end. Every layout 
 the same rule (measured against Apple's English split only; AZERTY, QWERTZ, Russian
 and the rest follow the rule unchecked), and every page (123, #+=). Spatial autocorrect
 reads taps as on the unsplit keyboard (`KeyboardLayout.unsplitX`), so either G is one
-key. Apple's split follows its own Split Keyboard preference, which a keyboard extension
+key; a layout whose rows share no key across the halves (Dvorak, plain AZERTY) is read where it is
+drawn, because one shift can't push rows that step inward on both halves together. Apple's split follows its own Split Keyboard preference, which a keyboard extension
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›
 Join the keyboard when unfolded (off by default, `experiments.joinKeyboardWhenUnfolded`,

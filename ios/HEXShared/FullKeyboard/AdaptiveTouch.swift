@@ -116,9 +116,8 @@ nonisolated struct AdaptiveTouchGeometry: Equatable, Sendable {
         var isRightZone: [Bool] = []
 
         let rowsSig = "\(Int((m.keyHeight * 4).rounded())):\(Int((pitchHeight * 4).rounded()))"
-        let punctuation = layout.hasDvorakPunctuationRow ? "dvorakPunctuation|" : ""
         let insetBucket = layout.horizontalInset > 0 ? "inset\(Int((layout.horizontalInset / 10).rounded()))|" : ""
-        var signature = "\(layout.posture)|\(layout.orientation)|\(layout.isSplit)|\(layout.hexPlacement)|\(Int((layout.width / 10).rounded()))|\(rowsSig)|\(punctuation)\(insetBucket)"
+        var signature = "\(layout.posture)|\(layout.orientation)|\(layout.isSplit)|\(layout.hexPlacement)|\(Int((layout.width / 10).rounded()))|\(rowsSig)|\(insetBucket)"
         let midline = layout.split?.middle ?? layout.touchAreaFrame.midX
 
         for key in layout.keys where !key.isNumberRow {

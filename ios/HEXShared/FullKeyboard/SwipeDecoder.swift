@@ -728,7 +728,7 @@ nonisolated struct SwipeDecoder: Sendable {
 
 extension KeyboardLayout {
     func joinedForSwipe(_ point: CGPoint) -> CGPoint {
-        guard let split else { return point }
+        guard let split, split.sharesMiddleKeys else { return point }
         if point.x <= split.leftEdge { return point }
         if point.x >= split.rightEdge { return CGPoint(x: point.x - split.shift, y: point.y) }
         let across = (point.x - split.leftEdge) / max(1, split.rightEdge - split.leftEdge)
@@ -736,6 +736,6 @@ extension KeyboardLayout {
     }
 
     /// The distance between neighbouring letter keys' centres across: uses characterWidth so
-    /// 11-column layouts (German, Spanish, Norwegian, Swedish) and Dvorak match the drawn keys.
+    /// 11-column layouts (German, Spanish, Norwegian, Swedish) match the drawn keys.
     var swipePitch: CGFloat { isSplit ? SplitGeometry.pitch : characterWidth + metrics.gap }
 }

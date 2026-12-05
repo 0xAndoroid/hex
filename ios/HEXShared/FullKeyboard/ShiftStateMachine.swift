@@ -28,7 +28,7 @@ nonisolated struct ShiftStateMachine: Equatable, Sendable {
     var isUppercase: Bool { state != .off || isHeld }
 
     /// Whether shift is yours (a press or caps lock) rather than auto-capitalization's. Letters
-    /// capitalize either way; only the Dvorak punctuation keys' `<`, `>` and `:` read it.
+    /// capitalize either way; only Dvorak's punctuation keys' `"`, `<`, `>` and `:` read it.
     var isUserShift: Bool { isHeld || state == .locked || (state == .on && !isAutomatic) }
 
     mutating func shiftDown(now: TimeInterval) {

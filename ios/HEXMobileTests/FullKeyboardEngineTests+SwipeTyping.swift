@@ -543,15 +543,13 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(field.text, " ")
     }
 
-    /// Settings › Labs › Dvorak punctuation: p's left neighbour on row 1 is `.`, so a swipe
-    /// to "past" crosses that key's hit frame before it has gone a key's pitch. A punctuation
-    /// mark under the finger is still a character key: the swipe keeps its stroke and promotes,
-    /// rather than being forgotten as a slide onto the space bar is.
+    /// Dvorak: p's left neighbour on row 1 is `.`, so a swipe to "past" crosses that key's hit
+    /// frame before it has gone a key's pitch. A punctuation mark under the finger is still a
+    /// character key: the swipe keeps its stroke and promotes, rather than being forgotten as a
+    /// slide onto the space bar is.
     func testASwipeAcrossDvorakPunctuationStillPromotes() throws {
         engine.width = 402
         engine.letterLayout = .dvorak
-        engine.dvorakPunctuation = true
-        XCTAssertTrue(engine.layout.hasDvorakPunctuationRow)
         let plane = KeyboardKeyPlaneView(engine: engine)
         plane.swipe = SwipeTyping(engine: engine, model: try XCTUnwrap(TypingDecoderModel.bundled("en")))
 

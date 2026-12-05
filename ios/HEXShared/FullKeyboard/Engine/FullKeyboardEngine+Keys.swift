@@ -60,9 +60,9 @@ extension FullKeyboardEngine {
         Set(touches.values.flatMap { touch in [touch.key.kind] + (touch.slideKey.map { [$0.kind] } ?? []) })
     }
 
-    /// A key's label as the keys read it: upper case on the letters page with shift on, and the
-    /// Dvorak punctuation keys' `<`, `>` and `:` with a shift you pressed (the docked iPad draws
-    /// Apple's own pairs).
+    /// A key's label as the keys read it: upper case on the letters page with shift on, and
+    /// Dvorak's punctuation keys' `"`, `<`, `>` and `:` with a shift you pressed (the docked iPad
+    /// draws Apple's own pairs).
     func displayLabel(for key: KeyboardKey) -> String {
         guard let character = key.character else { return key.label }
         if typesFrenchApostrophe(character) { return SmartPunctuation.apostrophe }

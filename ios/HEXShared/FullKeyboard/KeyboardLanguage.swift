@@ -211,7 +211,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
     /// The three letter rows on `letters` (Settings › Keyboard › Languages › Layout), lowercase,
     /// or on the language's own layout where it doesn't offer `letters`. Rows 1 and 2 may hold
     /// 11 keys (Apple's Nordic, German and Russian layouts) or 12 (Ukrainian); row 3 sits
-    /// between shift and delete, except on Dvorak, whose delete ends row 1.
+    /// between shift and delete.
     func letterRows(_ letters: KeyboardLetterLayout) -> [[String]] {
         let rows: [String] = switch offered(letters) {
         case .own: ownLetterRows
@@ -224,7 +224,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         case .qwertz: ["qwertzuiop", "asdfghjkl", "yxcvbnm"]
         case .azerty where self == .french: ownLetterRows
         case .azerty: ["azertyuiop", "qsdfghjklm", "wxcvbn"]
-        case .dvorak: ["pyfgcrl", "aoeuidhtns", "qjkxbmwvz"]
+        case .dvorak: ["',.pyfgcrl", "aoeuidhtns", ";qjkxbmwvz"]
         }
         return rows.map { $0.map(String.init) }
     }
@@ -886,14 +886,14 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         // Ukrainian's rows 1 and 2 are both twelve keys, and its row 3 starts under ц; Greek's
         // are both nine (row 1 ending in the tonos key), and its row 3 starts under σ; Czech's
         // both ten (row 2 ending in ´), its row 3 starting under s.
-        // Dvorak's row 2 runs from the edge, its row 1 ends at delete (P over U's left half) and
-        // its row 3 starts after shift (Q under O's right half).
+        // Dvorak's rows 1 and 2 run edge to edge; its row 3's ten keys sit centred between shift
+        // and delete on a narrower pitch, so the columns of its outer keys are approximate.
         let offsets = switch letters {
         case .azerty where self == .french: [0.0, 0.0, 1.5]
         // Canada's and Switzerland's own: row 2 ends in the apostrophe key, edge to edge.
         case .qwerty where self == .frenchCanadian, .qwertz where self == .frenchSwiss: [0.0, 0.0, 1.5]
         case .azerty: [0.0, 0.0, 2.0]
-        case .dvorak: [1.85, 0.0, 1.33]
+        case .dvorak: [0.0, 0.0, 0.0]
         case .own where self == .ukrainian || self == .greek || typesOnCzechKeys: [0.0, 0.0, 1.0]
         case .qwerty where typesOnCzechKeys: [0.0, 0.0, 1.0]
         default: [0.0, 0.5, 1.5]
@@ -998,9 +998,15 @@ nonisolated enum KeyboardLetterLayout: String, CaseIterable, Sendable {
     case qwerty
     case qwertz
     case azerty
-    /// Apple's iPhone Dvorak (English): P Y F G C R L and delete, A O E U I D H T N S edge to
-    /// edge, shift and Q J K X B M W V Z, on keys a little narrower so that row fits.
+    /// The standard Dvorak rows (English): ' , . P Y F G C R L and A O E U I D H T N S edge to
+    /// edge, and ; Q J K X B M W V Z between shift and delete, which stay where QWERTY's are.
     case dvorak
+
+    /// What the letters page's punctuation keys type with a shift you press or caps lock (never
+    /// auto-capitalization's, `FullKeyboardEngine.commitCharacter`): Dvorak's standard pairs.
+    var shiftedSymbols: [String: String] {
+        self == .dvorak ? ["'": "\"", ",": "<", ".": ">", ";": ":"] : [:]
+    }
 }
 
 /// Settings › Keyboard › Languages as the keys use it: the languages the space bar switches

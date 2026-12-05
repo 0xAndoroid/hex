@@ -6,9 +6,13 @@
 (`SpeechTranscriber`, or `DictationTranscriber` for the languages it lacks),
 FluidAudio Parakeet V2 (iOS 18+, English), and `SFSpeechRecognizer` before
 iOS 26. The keyboard dictates by itself on iOS 26+ (in-keyboard dictation), or
-over the shared App Group (`group.anomaly.hex.mobile`) in a warm session.
+over the shared App Group (`group.ee.andrew.hex`) in a warm session.
 Audio never leaves the iPhone, and Hex removes each capture's file after
 inference, cancellation, or failure.
+
+This fork (0xAndoroid/hex) builds as `ee.andrew.hex` under team WTM4H68775 with the App
+Group `group.ee.andrew.hex` and URL scheme `ee-andrew-hex`, so it installs beside the App
+Store Hex; its English Dvorak is the standard layout ([`docs/keyboard.md`](docs/keyboard.md)).
 
 This README is the map. Each area's detail lives in `docs/`, and the doc for
 the area you touch is the spec for it.
