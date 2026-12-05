@@ -56,14 +56,18 @@ extension KeyboardLayout {
             _ = addRow(numberRowDigits, row: numberRowIndex)
         }
 
-        // Rows 1 to 3: a row shorter than the longest sits in from each side by half the
-        // difference in keys, as the unsplit keyboard centres it, so every row's right half is
-        // the same distance from where it would join its left half (`SplitGeometry.Join`) and
-        // the decoders read the halves as one keyboard. Rows of one length make a straight grid
-        // (Dvorak's ten, ten and ten); QWERTY's ten, nine and seven step in half a key and a key
-        // and a half, as on Apple's split keyboard.
+        // Rows 1 to 3. On the letters page a row shorter than the longest sits in from each side
+        // by half the difference in keys, as the unsplit keyboard centres it, so every row's
+        // right half is the same distance from where it would join its left half
+        // (`SplitGeometry.Join`) and the decoders read the halves as one keyboard. Rows of one
+        // length make a straight grid (Dvorak's ten, ten and ten); QWERTY's ten, nine and seven
+        // step in half a key and a key and a half, as on Apple's split keyboard. The 123 and #+=
+        // pages, which no decoder reads, keep every row at the sides: a grid.
         let longest = rows.map(\.count).max() ?? 0
-        let edges = rows.indices.map { addRow(rows[$0], row: $0, inset: CGFloat(longest - rows[$0].count) / 2 * p) }
+        let edges = rows.indices.map { row in
+            let inset = layer == .letters ? CGFloat(longest - rows[row].count) / 2 * p : 0
+            return addRow(rows[row], row: row, inset: inset)
+        }
         let (leftEdge, rightEdge) = edges[0]
 
         // Row 4's halves are five columns wide whatever rows 1 to 3 hold (the six-key halves of

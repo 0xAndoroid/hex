@@ -1019,11 +1019,12 @@ Unfolded and held upright (the inner screen wider than
 tall), the full keyboard splits as Apple's does there (`SplitGeometry`): the unsplit
 keyboard's rows cut down the middle, each half at the keyboard's side with Apple's 46.3 pt
 keys on a 57 pt pitch, an odd row's middle key on both halves (G and V in English), a space
-bar on each half, and nothing in the middle, where a tap types nothing. A row shorter than
-the longest sits in from each side by half the difference in keys, as the unsplit keyboard
-centres it: QWERTY's ten, nine and seven step in half a key and a key and a half, as on
-Apple's split keyboard, and Dvorak's three rows of ten are a straight grid, five keys a half
-in every row. Unlike Apple's, shift and delete are not on row 3 (owner, Dec 5 2026, on build
+bar on each half, and nothing in the middle, where a tap types nothing. On the letters page
+a row shorter than the longest sits in from each side by half the difference in keys, as the
+unsplit keyboard centres it: QWERTY's ten, nine and seven step in half a key and a key and a
+half, as on Apple's split keyboard, and Dvorak's three rows of ten are a straight grid, five
+keys a half in every row. The 123 and #+= pages keep every row at the sides, a grid (`. , ?`
+under the first three columns, `? ! '` under the last three). Unlike Apple's, shift and delete are not on row 3 (owner, Dec 5 2026, on build
 2796: "it's still staggered. And backspace at the bottom is tough because of the shift key
 squishing"): they are row 4's thumb keys, one key wide, shift (on the 123 pages, `#+=` or
 `123`) at the left half's inner end and delete at the right half's, the one place delete is
