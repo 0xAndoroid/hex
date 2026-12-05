@@ -639,7 +639,9 @@ A Ä À…, O Ö…, U Ü…; Spanish QWERTY: N Ñ Ń). Dvorak is the standard l
 (whose row 1 is P Y F G C R L and delete): `' , . P Y F G C R L` and `A O E U I D H T N S`
 on QWERTY's row-1 columns, and `; Q J K X B M W V Z`, ten keys evenly between shift and
 delete, which keep QWERTY's keycaps, so delete is where it is on every other layout and page
-(the keys narrow instead: 26 pt on the Duo's cover against row 1's 37.5). `'` `,` `.` `;` type
+(the keys narrow instead: 26 pt on the Duo's cover against row 1's 37.5; on a 320 pt
+Display Zoom iPhone, where that would leave 17.5 pt, the row's twelve keys share it evenly,
+shift and delete included). `'` `,` `.` `;` type
 `"` `<` `>` `:` with a shift you press or caps lock (auto-capitalization leaves the comma).
 The rows are the same in every field (a URL, email or web search field adds its own `.` to the
 bottom row), and Labs › Comma and period keys adds no second pair beside the space bar. Split on
@@ -1022,7 +1024,8 @@ than 600 pt (`KeyboardLayout.liveColumn`), ✕ and ✓ at its end. Every layout 
 the same rule (measured against Apple's English split only; AZERTY, QWERTZ, Russian
 and the rest follow the rule unchecked), and every page (123, #+=). Spatial autocorrect
 reads taps as on the unsplit keyboard (`KeyboardLayout.unsplitX`), so either G is one
-key; a layout whose rows share no key across the halves (Dvorak, plain AZERTY) is read where it is
+key; a layout whose rows share no key across the halves (Dvorak, plain AZERTY, Czech and Slovak,
+Ukrainian's twelve-key rows) is read where it is
 drawn, because one shift can't push rows that step inward on both halves together. Apple's split follows its own Split Keyboard preference, which a keyboard extension
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›

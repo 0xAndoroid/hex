@@ -326,7 +326,11 @@ final class KeyboardLayoutTests: XCTestCase {
                 }
             }
             XCTAssertEqual(area.maxY, layout.totalHeight, accuracy: 0.001)
-            XCTAssertLessThan(layout.unsplitX(split.rightEdge), split.middle)
+            if split.sharesMiddleKeys {
+                XCTAssertLessThan(layout.unsplitX(split.rightEdge), split.middle, describe(layout))
+            } else {
+                XCTAssertEqual(layout.unsplitX(split.rightEdge), split.rightEdge, describe(layout))
+            }
         }
         let english = KeyboardLayout(width: 801, posture: .unfoldedWide, windowInset: 75)
         let gs = english.keys.filter { $0.label == "g" }

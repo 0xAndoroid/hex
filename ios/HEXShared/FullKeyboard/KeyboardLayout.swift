@@ -1026,12 +1026,23 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         // Row 3: shift (or the symbol-page switch), the middle keys, delete. A letter row too
         // long for full-size shift and delete (Russian's nine) narrows them to fit instead, as
         // Apple's Russian keyboard does. Dvorak's ten narrow themselves between full-size shift
-        // and delete instead, so its delete is where every other layout and page has it.
+        // and delete instead, so its delete is where every other layout and page has it, unless
+        // that leaves them under 20 pt (17.5 on a 320 pt Display Zoom iPhone): then the row's
+        // twelve keys share it evenly, as the twelve keys of Ukrainian's rows do.
         let middle = rows[2]
+        let count = CGFloat(middle.count)
         let dvorak = layer == .letters && letters == .dvorak
-        let row3ModW = layer == .letters && !dvorak
-            ? min(modW, (innerWidth - 2 * m.side - CGFloat(middle.count) * lw - CGFloat(middle.count + 1) * m.gap) / 2)
-            : modW
+        var row3ModW = modW
+        var middleW = lw
+        if dvorak {
+            middleW = (right - left - 2 * modW - (count + 1) * m.gap) / count
+            if middleW < 20 {
+                middleW = (right - left - (count + 1) * m.gap) / (count + 2)
+                row3ModW = middleW
+            }
+        } else if layer == .letters {
+            row3ModW = min(modW, (innerWidth - 2 * m.side - count * lw - (count + 1) * m.gap) / 2)
+        }
         switch layer {
         case .letters:
             add(.shift, row: 2, x: left, w: row3ModW, label: "shift")
@@ -1041,15 +1052,12 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             add(.layerSwitch(.numbers), row: 2, x: left, w: modW, label: "123")
         }
         if dvorak {
-            let count = CGFloat(middle.count)
-            let middleW = (right - left - 2 * modW - (count + 1) * m.gap) / count
-            addCharacters(middle, row: 2, startX: left + modW + m.gap, keyWidth: middleW)
+            addCharacters(middle, row: 2, startX: left + row3ModW + m.gap, keyWidth: middleW)
         } else if layer == .letters {
             addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
         } else {
             // Apple's punctuation row: five wide keys aligned to the s..k columns between modifiers.
             let edgeGap = 1.5 * (lw + m.gap) - modW
-            let count = CGFloat(middle.count)
             let middleW = (innerWidth - 2 * m.side - 2 * modW - 2 * edgeGap - (count - 1) * m.gap) / count
             addCharacters(middle, row: 2, startX: left + modW + edgeGap, keyWidth: middleW)
         }
@@ -1258,8 +1266,8 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     let rightEdge: CGFloat
     /// Whether a row gives its middle key to both halves (`halves`). Only then does one shift
     /// push every row's halves together: Apple's rows step inward on both halves, so where no
-    /// key is shared (Dvorak's ten-key rows) pushing them together would put row 2's and row 3's
-    /// first right-half keys on left-half keys.
+    /// key is shared (Dvorak, plain AZERTY, Czech, Ukrainian's twelve keys) pushing them together
+    /// would put row 2's and row 3's first right-half keys on left-half keys.
     let sharesMiddleKeys: Bool
 
     /// Touches right of this belong to the right half.
