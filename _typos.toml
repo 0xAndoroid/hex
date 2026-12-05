@@ -1,0 +1,15 @@
+# Tests type misspellings on purpose ("teh", "HELO") and the docs quote other languages' words.
+[default.extend-words]
+helo = "helo"
+hellow = "hellow"
+teh = "teh"
+worl = "worl"
+englishs = "englishs"
+udid = "udid"
+komma = "komma"
+interrogativo = "interrogativo"
+ein = "ein"
+presse = "presse"
+sie = "sie"
+ist = "ist"
+habe = "habe"
