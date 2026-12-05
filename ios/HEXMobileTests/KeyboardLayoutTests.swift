@@ -1040,8 +1040,8 @@ final class KeyboardLayoutTests: XCTestCase {
             let inner = (try XCTUnwrap(half(row, right: false).last), try XCTUnwrap(half(row, right: true).first))
             XCTAssertLessThan(inner.0.hitFrame.maxX, inner.1.hitFrame.minX, "row \(row + 1): the middle is no key's")
         }
-        XCTAssertEqual(split?.leftEdge, qwerty.split?.leftEdge)
-        XCTAssertEqual(split?.rightEdge, qwerty.split?.rightEdge)
+        XCTAssertEqual(split.leftEdge, qwerty.split?.leftEdge)
+        XCTAssertEqual(split.rightEdge, qwerty.split?.rightEdge)
         XCTAssertEqual(layout.key(.shift)?.frame, qwerty.key(.shift)?.frame)
         XCTAssertEqual(layout.key(.delete)?.frame, qwerty.key(.delete)?.frame)
         XCTAssertEqual(layout.key(.delete)?.row, 2)
@@ -1064,7 +1064,6 @@ final class KeyboardLayoutTests: XCTestCase {
                         XCTAssertGreaterThan(hypot(a.value.x - b.value.x, a.value.y - b.value.y), SplitGeometry.keyWidth, "\(label): \(a.key) and \(b.key)")
                     }
                 }
-                // Each copy of a key on both halves reads at its letter's one centre.
                 for key in layout.keys {
                     guard let c = key.character, c.count == 1, let letter = c.first, let centre = centres[letter] else { continue }
                     let point = CGPoint(x: key.frame.midX, y: key.frame.midY)

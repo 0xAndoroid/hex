@@ -1266,7 +1266,6 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     /// The left half's right edge (row 1's last keycap) and the right half's left edge.
     let leftEdge: CGFloat
     let rightEdge: CGFloat
-    /// Rows 1 to 3's joins (`Join`).
     let joins: [Join]
 
     /// Touches right of this belong to the right half.
