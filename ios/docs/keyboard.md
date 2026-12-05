@@ -639,8 +639,8 @@ A Ä À…, O Ö…, U Ü…; Spanish QWERTY: N Ñ Ń). Dvorak is the standard l
 (whose row 1 is P Y F G C R L and delete): `' , . P Y F G C R L` and `A O E U I D H T N S`
 on QWERTY's row-1 columns, and `; Q J K X B M W V Z`, ten keys evenly between shift and
 delete, which keep QWERTY's keycaps, so delete is where it is on every other layout and page
-(the keys narrow instead: 26 pt on the Duo's cover against row 1's 37.5; on a 320 pt
-Display Zoom iPhone, where that would leave 17.5 pt, the row's twelve keys share it evenly,
+(the keys narrow instead: 26 pt on the Duo's cover against row 1's 37.5; at 320 pt, a
+Display Zoom iPhone or a floating iPad, where that would leave 17.5 pt, the row's twelve keys share it evenly,
 shift and delete included). `'` `,` `.` `;` type
 `"` `<` `>` `:` with a shift you press or caps lock (auto-capitalization leaves the comma).
 The rows are the same in every field (a URL, email or web search field adds its own `.` to the

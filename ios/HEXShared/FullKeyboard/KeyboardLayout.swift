@@ -1027,8 +1027,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         // long for full-size shift and delete (Russian's nine) narrows them to fit instead, as
         // Apple's Russian keyboard does. Dvorak's ten narrow themselves between full-size shift
         // and delete instead, so its delete is where every other layout and page has it, unless
-        // that leaves them under 20 pt (17.5 on a 320 pt Display Zoom iPhone): then the row's
-        // twelve keys share it evenly, as the twelve keys of Ukrainian's rows do.
+        // that leaves them under 20 pt (17.5 at 320 pt: a Display Zoom iPhone, a floating iPad):
+        // then the row's twelve keys share it evenly, as the twelve keys of Ukrainian's rows do.
         let middle = rows[2]
         let count = CGFloat(middle.count)
         let dvorak = layer == .letters && letters == .dvorak

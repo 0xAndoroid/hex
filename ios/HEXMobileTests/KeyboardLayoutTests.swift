@@ -973,13 +973,21 @@ final class KeyboardLayoutTests: XCTestCase {
                         let keys = dvorak.keys.filter { $0.row == row && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
                         XCTAssertEqual(keys.map { $0.frame.minX...$0.frame.maxX }, columns, "\(label): row \(row + 1) on QWERTY's row-1 columns")
                     }
-                    for kind in [KeyKind.shift, .delete] {
-                        XCTAssertEqual(dvorak.key(kind)?.frame, qwerty.key(kind)?.frame, "\(label): \(kind) where QWERTY's is")
-                    }
                     XCTAssertEqual(dvorak.key(.delete)?.row, 2, label)
                     let shift = try XCTUnwrap(dvorak.key(.shift)).frame, delete = try XCTUnwrap(dvorak.key(.delete)).frame
                     let row3 = dvorak.keys.filter { $0.row == 2 && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
                     let gap = dvorak.metrics.gap
+                    let qwertyShift = try XCTUnwrap(qwerty.key(.shift)).frame, qwertyDelete = try XCTUnwrap(qwerty.key(.delete)).frame
+                    if width == 320 {
+                        // QWERTY's shift and delete would leave the ten keys 17.5 pt: the row's twelve share it.
+                        XCTAssertEqual(shift.minX, qwertyShift.minX, accuracy: 0.001, label)
+                        XCTAssertEqual(delete.maxX, qwertyDelete.maxX, accuracy: 0.001, label)
+                        XCTAssertEqual(shift.width, try XCTUnwrap(row3.first).frame.width, accuracy: 0.001, label)
+                        XCTAssertEqual(delete.width, shift.width, accuracy: 0.001, label)
+                    } else {
+                        XCTAssertEqual(shift, qwertyShift, "\(label): shift where QWERTY's is")
+                        XCTAssertEqual(delete, qwertyDelete, "\(label): delete where QWERTY's is")
+                    }
                     XCTAssertEqual(try XCTUnwrap(row3.first).frame.minX, shift.maxX + gap, accuracy: 0.001, label)
                     XCTAssertEqual(try XCTUnwrap(row3.last).frame.maxX, delete.minX - gap, accuracy: 0.001, label)
                     for (a, b) in zip(row3, row3.dropFirst()) {
