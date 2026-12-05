@@ -507,7 +507,7 @@ final class FullKeyboardEngine {
         for other in touchOrder {
             guard var touch = touches[other], !touch.committed else { continue }
             if touch.key.kind == .space, !touch.isLanguageSwipe {
-                typeSpace(at: CGPoint(x: layout.unsplitX(touch.startPoint.x), y: touch.startPoint.y))
+                typeSpace(at: layout.unsplit(touch.startPoint))
             } else if touch.key.character == nil {
                 continue
             } else if activeAccentTouchID == other, let menu = activeAccentMenu {
@@ -831,7 +831,7 @@ final class FullKeyboardEngine {
                 ])
                 onLanguageSwipe?(step)
             } else if !touch.committed {
-                typeSpace(at: CGPoint(x: layout.unsplitX(touch.startPoint.x), y: touch.startPoint.y))
+                typeSpace(at: layout.unsplit(touch.startPoint))
             }
         case .returnKey:
             commitHangulComposition()
@@ -1284,8 +1284,8 @@ final class FullKeyboardEngine {
             finishedWord = nil
         }
         if text.count == 1, text.first?.isLetter == true {
-            // Spatial autocorrect reads taps as on the unsplit keyboard (`KeyboardLayout.unsplitX`).
-            tokenTaps.append(point.map { CGPoint(x: layout.unsplitX($0.x), y: $0.y) })
+            // Spatial autocorrect reads taps as on the unsplit keyboard (`KeyboardLayout.unsplit`).
+            tokenTaps.append(point.map(layout.unsplit))
         } else {
             tokenTaps.removeAll()
             if let adaptive = adaptiveLearning {

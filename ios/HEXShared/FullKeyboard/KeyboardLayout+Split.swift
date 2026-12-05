@@ -54,7 +54,7 @@ extension KeyboardLayout {
 
         // Rows 1 and 2: row 2 sits half a key in from each side.
         let (leftEdge, rightEdge) = addRow(rows[0], row: 0, leftStart: left, rightEnd: right)
-        _ = addRow(rows[1], row: 1, leftStart: left + p / 2, rightEnd: right - p / 2)
+        let edges1 = addRow(rows[1], row: 1, leftStart: left + p / 2, rightEnd: right - p / 2)
 
         // Row 3: shift (or the page switch) and delete at the sides, the middle keys a key and a
         // half in from each side.
@@ -63,7 +63,7 @@ extension KeyboardLayout {
         case .numbers: add(.layerSwitch(.symbols), row: 2, x: left, w: G.modifierWidth, label: "#+=", rightHalf: false)
         case .symbols: add(.layerSwitch(.numbers), row: 2, x: left, w: G.modifierWidth, label: "123", rightHalf: false)
         }
-        _ = addRow(rows[2], row: 2, leftStart: left + 1.5 * p, rightEnd: right - 1.5 * p)
+        let edges2 = addRow(rows[2], row: 2, leftStart: left + 1.5 * p, rightEnd: right - 1.5 * p)
         add(.delete, row: 2, x: right - G.modifierWidth, w: G.modifierWidth, label: "delete", rightHalf: true)
 
         // Row 4: 123/ABC, globe?, emoji? and a space bar on the left; a space bar, the field's
@@ -133,19 +133,13 @@ extension KeyboardLayout {
             let hitFrame = CGRect(x: target.minX, y: target.minY, width: target.width, height: top - target.minY)
             keys.append(KeyboardKey(kind: .hex, row: -1, frame: frame, hitFrame: hitFrame, label: "hex"))
         }
-        let shift = rightEdge - leftEdge - G.gap
-        let pushesTogether = (0...2).allSatisfy { row in
-            let characters = drawn.filter { key in
-                guard key.row == row, case .character = key.kind else { return false }
-                return true
-            }
-            return characters.filter { $0.rightHalf }.allSatisfy { right in
-                characters.filter { !$0.rightHalf }.allSatisfy { left in
-                    left.kind == right.kind || abs(right.frame.minX - shift - left.frame.minX) >= G.keyWidth
-                }
-            }
+        let joins = [(leftEdge, rightEdge), edges1, edges2].enumerated().map { row, edges in
+            let (l, r) = G.halves(rows[row])
+            let band = keys.first { $0.row == row }?.hitFrame ?? .zero
+            let lands = l.last == r.first ? edges.0 - G.keyWidth : edges.0 + G.gap
+            return G.Join(leftEnd: edges.0, rightStart: edges.1, shift: edges.1 - lands, minY: band.minY, maxY: band.maxY)
         }
-        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, pushesTogether: pushesTogether))
+        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, joins: joins))
     }
 }
 

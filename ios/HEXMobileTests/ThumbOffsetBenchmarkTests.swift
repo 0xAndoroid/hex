@@ -474,7 +474,7 @@ final class ThumbOffsetBenchmarkTests: XCTestCase {
                     var hitChars = ""
                     for ch in word {
                         let p = sampleTap(for: ch, sx: persona.sigmaX, sy: persona.sigmaY)
-                        rawTaps.append(CGPoint(x: adaptRig.engine.layout.unsplitX(p.x), y: p.y))
+                        rawTaps.append(adaptRig.engine.layout.unsplit(p))
                         let hitCh = adaptRig.engine.layout.hitTest(p)?.character ?? String(ch)
                         hitChars += hitCh.lowercased()
                         stockRig.engine.touchBegan(id: 1, at: p)

@@ -326,19 +326,16 @@ final class KeyboardLayoutTests: XCTestCase {
                 }
             }
             XCTAssertEqual(area.maxY, layout.totalHeight, accuracy: 0.001)
-            if split.pushesTogether {
-                XCTAssertLessThan(layout.unsplitX(split.rightEdge), split.middle, describe(layout))
-            } else {
-                XCTAssertEqual(layout.unsplitX(split.rightEdge), split.rightEdge, describe(layout))
-            }
+            XCTAssertLessThan(layout.unsplit(CGPoint(x: split.rightEdge, y: split.joins[0].minY)).x, split.middle, describe(layout))
         }
         let english = KeyboardLayout(width: 801, posture: .unfoldedWide, windowInset: 75)
         let gs = english.keys.filter { $0.label == "g" }
         XCTAssertEqual(gs.count, 2)
-        XCTAssertEqual(english.unsplitX(gs[0].frame.midX), english.unsplitX(gs[1].frame.midX), accuracy: 0.5)
+        let unsplitGs = gs.map { english.unsplit(CGPoint(x: $0.frame.midX, y: $0.frame.midY)).x }
+        XCTAssertEqual(unsplitGs[0], unsplitGs[1], accuracy: 0.5)
         let keys = TypingDecoder.Keys(layout: english)!
         let g = keys.centres["g"]!
-        XCTAssertEqual(g.x, english.unsplitX(gs[0].frame.midX), accuracy: 0.5)
+        XCTAssertEqual(g.x, unsplitGs[0], accuracy: 0.5)
     }
 
     func testSplitHalvesFollowEachLayout() {
@@ -530,7 +527,7 @@ final class KeyboardLayoutTests: XCTestCase {
             for key in layout.keys {
                 XCTAssertTrue(key.hitFrame.insetBy(dx: -0.001, dy: -0.001).contains(key.frame), "\(describe(layout)) \(key.label)")
                 XCTAssertTrue(bounds.contains(key.frame), "\(describe(layout)) \(key.label)")
-                XCTAssertGreaterThan(key.frame.width, 20, "\(describe(layout)) \(key.label)")
+                XCTAssertGreaterThan(key.frame.width, KeyboardLayout.narrowestKey, "\(describe(layout)) \(key.label)")
             }
             for (i, a) in layout.keys.enumerated() {
                 for b in layout.keys[(i + 1)...] {
@@ -1043,7 +1040,8 @@ final class KeyboardLayoutTests: XCTestCase {
             let inner = (try XCTUnwrap(half(row, right: false).last), try XCTUnwrap(half(row, right: true).first))
             XCTAssertLessThan(inner.0.hitFrame.maxX, inner.1.hitFrame.minX, "row \(row + 1): the middle is no key's")
         }
-        XCTAssertEqual(split, qwerty.split.map { SplitGeometry(leftEdge: $0.leftEdge, rightEdge: $0.rightEdge, pushesTogether: false) })
+        XCTAssertEqual(split?.leftEdge, qwerty.split?.leftEdge)
+        XCTAssertEqual(split?.rightEdge, qwerty.split?.rightEdge)
         XCTAssertEqual(layout.key(.shift)?.frame, qwerty.key(.shift)?.frame)
         XCTAssertEqual(layout.key(.delete)?.frame, qwerty.key(.delete)?.frame)
         XCTAssertEqual(layout.key(.delete)?.row, 2)
@@ -1054,33 +1052,34 @@ final class KeyboardLayoutTests: XCTestCase {
         }
     }
 
-    /// Apple's split rows step inward on both halves, which one shift undoes only where a row's
-    /// middle key is on both halves (QWERTY's G and V). Dvorak's halves share none, so Spatial
-    /// autocorrect and swipe typing read them where they're drawn: pushed together, row 2's D
-    /// would land on I and row 3's B on J.
-    func testSplitDecodersPutNoTwoLettersOnOneSpot() throws {
+    func testSplitDecodersReadEveryLayoutAsOneKeyboard() throws {
         for language in KeyboardLanguage.allCases {
             for letters in language.letterLayouts {
                 let layout = KeyboardLayout(width: 801, language: language, letters: letters, posture: .unfoldedWide, windowInset: 75)
-                let centres = Array(try XCTUnwrap(TypingDecoder.Keys(layout: layout)).centres)
-                for (i, a) in centres.enumerated() {
-                    for b in centres[(i + 1)...] {
-                        XCTAssertGreaterThan(
-                            hypot(a.value.x - b.value.x, a.value.y - b.value.y), SplitGeometry.keyWidth,
-                            "\(language) \(letters): \(a.key) and \(b.key)"
-                        )
+                let label = "\(language) \(letters)"
+                let centres = try XCTUnwrap(TypingDecoder.Keys(layout: layout)).centres
+                let pairs = Array(centres)
+                for (i, a) in pairs.enumerated() {
+                    for b in pairs[(i + 1)...] {
+                        XCTAssertGreaterThan(hypot(a.value.x - b.value.x, a.value.y - b.value.y), SplitGeometry.keyWidth, "\(label): \(a.key) and \(b.key)")
                     }
+                }
+                // Each copy of a key on both halves reads at its letter's one centre.
+                for key in layout.keys {
+                    guard let c = key.character, c.count == 1, let letter = c.first, let centre = centres[letter] else { continue }
+                    let point = CGPoint(x: key.frame.midX, y: key.frame.midY)
+                    XCTAssertEqual(layout.unsplit(point).x, centre.x, accuracy: SplitGeometry.keyWidth / 2, "\(label): \(letter)")
+                    XCTAssertEqual(layout.joinedForSwipe(point).x, centre.x, accuracy: SplitGeometry.keyWidth / 2, "\(label): \(letter) swiped")
                 }
             }
         }
-        let layout = KeyboardLayout(width: 801, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
-        XCTAssertEqual(layout.split?.pushesTogether, false)
-        XCTAssertEqual(KeyboardLayout(width: 801, language: .english, posture: .unfoldedWide, windowInset: 75).split?.pushesTogether, true)
-        XCTAssertEqual(try XCTUnwrap(TypingDecoder.Keys(layout: layout)).centres.count, 26)
-        let d = try XCTUnwrap(layout.key(.character("d"))).frame
-        let point = CGPoint(x: d.midX, y: d.midY)
-        XCTAssertEqual(layout.joinedForSwipe(point), point)
-        XCTAssertEqual(layout.unsplitX(point.x), point.x)
+        let dvorak = KeyboardLayout(width: 801, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
+        let centres = try XCTUnwrap(TypingDecoder.Keys(layout: dvorak)).centres
+        XCTAssertEqual(centres.count, 26)
+        for (before, after) in [("y", "f"), ("i", "d"), ("x", "b")] {
+            let a = try XCTUnwrap(centres[Character(before)]), b = try XCTUnwrap(centres[Character(after)])
+            XCTAssertEqual(b.x - a.x, SplitGeometry.pitch, accuracy: 0.001, "\(after) one key after \(before)")
+        }
     }
 
     /// Settings › Labs › Comma and period keys changes only an iPhone's letters page in a

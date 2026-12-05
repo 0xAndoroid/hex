@@ -728,11 +728,13 @@ nonisolated struct SwipeDecoder: Sendable {
 
 extension KeyboardLayout {
     func joinedForSwipe(_ point: CGPoint) -> CGPoint {
-        guard let split, split.pushesTogether else { return point }
-        if point.x <= split.leftEdge { return point }
-        if point.x >= split.rightEdge { return CGPoint(x: point.x - split.shift, y: point.y) }
-        let across = (point.x - split.leftEdge) / max(1, split.rightEdge - split.leftEdge)
-        return CGPoint(x: split.leftEdge + across * SplitGeometry.gap, y: point.y)
+        guard let split else { return point }
+        let join = split.join(atY: point.y)
+        if point.x <= join.leftEnd { return point }
+        if point.x >= join.rightStart { return CGPoint(x: point.x - join.shift, y: point.y) }
+        // The middle maps onto the joined row's gap, or onto the shared key's right edge.
+        let across = (point.x - join.leftEnd) / max(1, join.rightStart - join.leftEnd)
+        return CGPoint(x: join.leftEnd + across * max(0, join.rightStart - join.shift - join.leftEnd), y: point.y)
     }
 
     /// The distance between neighbouring letter keys' centres across: uses characterWidth so

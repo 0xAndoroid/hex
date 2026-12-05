@@ -867,12 +867,11 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         return Self.letterWidth(innerWidth: width - 2 * horizontalInset, metrics: metrics)
     }
 
-    /// `x` as it would be with the halves pushed together, so a tap on the right half's G and
-    /// one on the left half's land on the same key for Spatial autocorrect. Halves that can't be
-    /// pushed together keep `x` (`SplitGeometry.pushesTogether`).
-    func unsplitX(_ x: CGFloat) -> CGFloat {
-        guard let split, split.pushesTogether, x >= split.middle else { return x }
-        return x - split.shift
+    /// `point` as on the unsplit keyboard: right of the middle it moves left by its row's
+    /// `SplitGeometry.Join.shift`, so a tap on either G is one key for Spatial autocorrect.
+    func unsplit(_ point: CGPoint) -> CGPoint {
+        guard let split, point.x >= split.middle else { return point }
+        return CGPoint(x: point.x - split.join(atY: point.y).shift, y: point.y)
     }
 
     /// The width of this page's character keys: `letterWidth`, or narrower where a row
@@ -1267,17 +1266,32 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     /// The left half's right edge (row 1's last keycap) and the right half's left edge.
     let leftEdge: CGFloat
     let rightEdge: CGFloat
-    /// Whether moving the right half left by `shift` lands no letter on another letter of its
-    /// row, so the decoders can read the halves as one keyboard (QWERTY's right G and V land on
-    /// their left copies). Rows step inward on both halves, so one shift can't join every row
-    /// of some layouts: it would put Dvorak's D on I and B on J, and Spanish's and the French
-    /// layouts' H on G. Those are read where they are drawn, a key on both halves at its right copy.
-    let pushesTogether: Bool
+    /// Rows 1 to 3's joins (`Join`).
+    let joins: [Join]
 
     /// Touches right of this belong to the right half.
     var middle: CGFloat { (leftEdge + rightEdge) / 2 }
-    /// How far the right half would move left to sit one gap after the left half.
-    var shift: CGFloat { rightEdge - leftEdge - Self.gap }
+
+    /// How one row's halves read as one row for the decoders. Rows step inward on both halves by
+    /// different amounts, so each row has its own `shift`: the right half moves left until its
+    /// first key lands on the left half's copy of a key on both halves (QWERTY's G and V), or
+    /// one pitch past the left half's last key where the row shares none (Dvorak's F after Y,
+    /// D after I, B after X). One shift for every row put Dvorak's D on I and Spanish's H on G.
+    struct Join: Equatable, Sendable {
+        /// The left half's last keycap's right edge and the right half's first keycap's left edge.
+        let leftEnd: CGFloat
+        let rightStart: CGFloat
+        let shift: CGFloat
+        /// The band of y the row's touch targets cover.
+        let minY: CGFloat
+        let maxY: CGFloat
+    }
+
+    /// The join of the row whose touch band holds `y`; row 1's elsewhere (the strip, the number
+    /// row, and the space bars, which meet where row 1's halves do).
+    func join(atY y: CGFloat) -> Join {
+        joins.first { $0.minY <= y && y < $0.maxY } ?? joins[0]
+    }
 
     /// One row's keys for each half: an even row splits down the middle, an odd one gives its
     /// middle key to both halves, as Apple's English split keeps G and V on both sides.

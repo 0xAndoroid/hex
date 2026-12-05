@@ -646,9 +646,9 @@ shift and delete included). `'` `,` `.` `;` type
 The rows are the same in every field (a URL, email or web search field adds its own `.` to the
 bottom row), and Labs › Comma and period keys adds no second pair beside the space bar. Split on
 the Duo it is five and five, `' , . P Y | F G C R L`, `A O E U I | D H T N S`,
-`; Q J K X | B M W V Z`, on the split rows' pitch and offsets, with no key on both halves; so
-its halves are read where they're drawn (`SplitGeometry.pushesTogether`) rather than pushed
-together, which would land row 2's D on I and row 3's B on J. A docked iPad shows Dvorak's
+`; Q J K X | B M W V Z`, on the split rows' pitch and offsets, with no key on both halves, so
+the decoders join each row with its right half's first key one pitch after its left half's
+last (`SplitGeometry.Join`): F after Y, D after I, B after X. A docked iPad shows Dvorak's
 letters only, without its punctuation keys; the iPad's `,` and `.` pair keys join only a
 row 3 of seven or six letters (`KeyboardPadRows.padPairs`), so Dvorak's nine get none. Kept per
 language in the App Group
@@ -1024,13 +1024,12 @@ whole, and a live dictation's recording bar and words keep a centred column no w
 than 600 pt (`KeyboardLayout.liveColumn`), ✕ and ✓ at its end. Every layout splits by
 the same rule (measured against Apple's English split only; AZERTY, QWERTZ, Russian
 and the rest follow the rule unchecked), and every page (123, #+=). Spatial autocorrect
-reads taps as on the unsplit keyboard (`KeyboardLayout.unsplitX`), so either G is one
-key. Rows step inward on both halves, so one shift can't push every layout's halves together:
-where it would land a letter on another letter of its row (`SplitGeometry.pushesTogether`;
-Dvorak's D on I, and H on G in Spanish's and the French keyboards' own layouts), the layout
-is read where it is drawn, a key on both halves at its right copy. That is Dvorak, plain
-AZERTY, Czech, Slovak, iOS 27's twelve-key Ukrainian, Spanish's own layout, French AZERTY,
-French Canadian QWERTY and French Swiss QWERTZ. Apple's split follows its own Split Keyboard preference, which a keyboard extension
+reads taps, and swipe typing reads strokes, as on the unsplit keyboard
+(`KeyboardLayout.unsplit`, `joinedForSwipe`), so either G is one key. Rows step inward on
+both halves by different amounts, so each row moves its right half left by its own distance
+(`SplitGeometry.Join`): onto the left copy of a key on both halves (QWERTY's G and V), or one
+pitch past the left half's last key where the row shares none. One distance for every row put
+Dvorak's D on I and, in Spanish's and the French keyboards' own layouts, H on G. Apple's split follows its own Split Keyboard preference, which a keyboard extension
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›
 Join the keyboard when unfolded (off by default, `experiments.joinKeyboardWhenUnfolded`,
