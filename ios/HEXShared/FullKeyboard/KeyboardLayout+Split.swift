@@ -59,8 +59,14 @@ extension KeyboardLayout {
         let edges1 = addRow(rows[1], row: 1)
         let edges2 = addRow(rows[2], row: 2)
 
+        // Row 4's halves are five columns wide whatever rows 1 to 3 hold (the six-key halves of
+        // German's, the Nordic, Russian and Ukrainian layouts reach a column further in), so its
+        // thumb keys keep one place on every layout: each under its half's fifth column from the side.
+        let thumbLeftEnd = left + 5 * p - G.gap
+        let thumbRightStart = right - 5 * p + G.gap
+
         // Row 4, left half: the page key, the globe, a space bar, and shift (on the 123 pages,
-        // their own page key) at the inner end, one key wide under the half's inner column.
+        // their own page key) at the inner end, one key wide.
         var x = left
         let switchKind: KeyKind = layer == .letters ? .layerSwitch(.numbers) : .layerSwitch(.letters)
         add(switchKind, row: 3, x: x, w: G.layerSwitchWidth, label: layer == .letters ? "123" : language.lettersKeyLabel, rightHalf: false)
@@ -69,7 +75,7 @@ extension KeyboardLayout {
             add(.globe, row: 3, x: x, w: G.smallKeyWidth, label: "globe", rightHalf: false)
             x += G.smallKeyWidth + G.gap
         }
-        let thumbX = leftEdge - G.keyWidth
+        let thumbX = thumbLeftEnd - G.keyWidth
         add(.space, row: 3, x: x, w: thumbX - G.gap - x, label: "space", rightHalf: false)
         switch layer {
         case .letters: add(.shift, row: 3, x: thumbX, w: G.keyWidth, label: "shift", rightHalf: false)
@@ -81,14 +87,14 @@ extension KeyboardLayout {
         // already have (Dvorak's row 1 has `.`, the 123 page `. / @`), Hex (when it sits in the
         // row) and return. The space bar keeps at least a key's width; where the keys after it
         // leave it less (a URL or email field with Hex in the row), they narrow alike.
-        add(.delete, row: 3, x: rightEdge, w: G.keyWidth, label: "delete", rightHalf: true)
+        add(.delete, row: 3, x: thumbRightStart, w: G.keyWidth, label: "delete", rightHalf: true)
         let onPage = Set(rows.joined().map(KeyKind.character))
         var trailing = field.keysRightOfSpace(width: G.smallKeyWidth).filter { !onPage.contains($0.0) }
         if !placement.isInStrip {
             trailing.append((.hex, G.smallKeyWidth, "hex"))
         }
         trailing.append((.returnKey, G.returnWidth, "return"))
-        let spaceX = rightEdge + G.keyWidth + G.gap
+        let spaceX = thumbRightStart + G.keyWidth + G.gap
         let room = right - spaceX - CGFloat(trailing.count) * G.gap
         let natural = trailing.reduce(0) { $0 + $1.1 }
         let scale = min(1, (room - G.keyWidth) / natural)

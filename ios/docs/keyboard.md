@@ -1022,7 +1022,9 @@ a tap types nothing. Unlike Apple's, the halves are a grid (owner, Dec 5 2026, o
 squishing"): every row starts at the keyboard's side, so the columns line up, and shift and
 delete leave row 3 for row 4 as thumb keys one key wide, shift (on the 123 pages, `#+=` or
 `123`) at the left half's inner end and delete at the right half's, the one place delete is
-on every layout and page there. Row 4 is 123, the globe, a space bar and shift on the left,
+on every layout and page there: row 4's halves are five keys wide whatever the letters, so
+where row 1's halves are six (German's, Norwegian's, Swedish's, Russian's and Ukrainian's own
+layouts), shift and delete stand a column short of the letters' inner ends. Row 4 is 123, the globe, a space bar and shift on the left,
 and delete, a space bar, the field's extras, the Hex key when it sits in the row, and return
 on the right. The split has no emoji key, so the left space bar keeps most of its room
 (88.5 pt with the globe, against 94.1 pt beside the emoji key before; the globe's
