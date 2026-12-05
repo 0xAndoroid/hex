@@ -322,6 +322,48 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(target.text, "got ")
     }
 
+    /// The Duo folded draws Dvorak as a grid with shift and delete on row 4: row 3's keys type
+    /// what they show, row 4's delete deletes and its word slide takes a word, and its shift
+    /// capitalizes.
+    func testTypesDvorakOnTheCoverGrid() throws {
+        engine.posture = .cover
+        engine.windowInset = 7
+        engine.width = 452
+        engine.letterLayout = .dvorak
+        let layout = engine.layout
+        XCTAssertEqual(layout.key(.shift)?.row, 3)
+        XCTAssertEqual(layout.key(.delete)?.row, 3)
+        type("got go ")
+        XCTAssertEqual(target.text, "got go ")
+        let plane = KeyboardKeyPlaneView(engine: engine)
+        let delete = point(.delete)
+        plane.began(id: 3, sample: TypingLogTouchSample(point: delete, timestamp: 0))
+        XCTAssertEqual(target.text, "got go")
+        let slid = CGPoint(x: delete.x - layout.letterWidth * 1.2, y: delete.y)
+        plane.moved(id: 3, sample: TypingLogTouchSample(point: slid, timestamp: 0))
+        plane.ended(id: 3, sample: TypingLogTouchSample(point: slid, timestamp: 0))
+        XCTAssertEqual(target.text, "got ")
+        type("qjkxbmwvz")
+        XCTAssertEqual(target.text, "got qjkxbmwvz")
+        tap(.delete)
+        XCTAssertEqual(target.text, "got qjkxbmwv")
+        tap(.shift)
+        type("a")
+        XCTAssertEqual(target.text, "got qjkxbmwvA")
+    }
+
+    /// A swipe across all three of the folded Duo's Dvorak rows reads its word.
+    func testSwipesDvorakOnTheCoverGrid() throws {
+        engine.posture = .cover
+        engine.windowInset = 7
+        engine.width = 452
+        engine.letterLayout = .dvorak
+        let plane = KeyboardKeyPlaneView(engine: engine)
+        plane.swipe = SwipeTyping(engine: engine, model: try XCTUnwrap(TypingDecoderModel.bundled("en")))
+        swipe("quick", on: plane)
+        XCTAssertEqual(target.text, "quick")
+    }
+
     /// Settings › Labs › Join the keyboard when unfolded: on, the Duo unfolded upright
     /// rebuilds as one keyboard rather than the split one, and off splits it again.
     func testJoiningTheUnfoldedKeyboardRebuildsOneLayout() {

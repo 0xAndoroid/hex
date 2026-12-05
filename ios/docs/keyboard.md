@@ -637,14 +637,18 @@ build 56) holds what English QWERTY does, and a plain layout without the languag
 letter keys holds them right after their base letter, as Apple's does (German QWERTZ:
 A Ä À…, O Ö…, U Ü…; Spanish QWERTY: N Ñ Ń). Dvorak is the standard layout, not Apple's
 (whose row 1 is P Y F G C R L and delete): `' , . P Y F G C R L` and `A O E U I D H T N S`
-on QWERTY's row-1 columns, and `; Q J K X B M W V Z`, ten keys evenly between shift and
-delete, which keep QWERTY's keycaps, so delete is where it is on every other layout and page
-(the keys narrow instead: 26 pt on the Duo's cover against row 1's 37.5; at 320 pt, a
-Display Zoom iPhone or a floating iPad, where that would leave 17.5 pt, the row's twelve keys share it evenly,
-shift and delete included). `'` `,` `.` `;` type
+on QWERTY's row-1 columns, and `; Q J K X B M W V Z`. On an iPhone row 3's ten keys sit
+evenly between shift and delete, which keep QWERTY's keycaps, so delete is where it is on
+every other layout and page (the keys narrow instead; at 320 pt, a Display Zoom iPhone or a
+floating iPad, where that would leave 17.5 pt, the row's twelve keys share it evenly, shift
+and delete included). On the Duo, in every posture, shift and delete are row 4's (owner,
+Dec 5 2026: "On to folded duo keyboard is not in a grid ... Make it nice on folded as well",
+"Same with vertical duo"), so the three rows are one grid of ten full-width keys, row 3
+under row 1's columns (37.5 pt keys folded, where it used to be 26 pt between shift and
+delete; see Shift and delete on the Duo's bottom row). `'` `,` `.` `;` type
 `"` `<` `>` `:` with a shift you press or caps lock (auto-capitalization leaves the comma).
 The rows are the same in every field (a URL, email or web search field adds its own `.` to the
-bottom row; split, where row 1 has it, it doesn't), and Labs › Comma and period keys adds no
+bottom row; on the Duo, where row 1 has it, it doesn't), and Labs › Comma and period keys adds no
 second pair beside the space bar. Split on the Duo it is five and five, a straight grid because
 its rows are one length, `' , . P Y | F G C R L`, `A O E U I | D H T N S`, `; Q J K X | B M W V Z`, with no key
 on both halves, so the decoders join each row with its right half's first key one pitch after
@@ -861,13 +865,40 @@ of its own above them, so the strip has no gap there, and the keys follow Apple'
 for each screen: 56 pt rows folded, 59.7 pt unfolded and turned, 51.7 pt unfolded
 upright, starting as far in from the screen's side as Apple's. Folded, the cover
 screen was measured beside Apple's keyboard on a Duo: its keycaps start 18.5 pt in
-(54.5 px of 1375 at 2.95 px per point), and row 4 stands on row 3's columns: 123
-from the edge to a gap before z, the globe on z (without it, space starts there),
-space up to return, and return from a gap after m to the edge. A Hex key right of
-space takes m's column, where Apple's dictation key is; left of space it follows the
-globe and emoji. Its labels are 0.875 of the iPhone's there, as Apple's are: its 123
-is 70 px wide folded against Hex's 80 at 2.95 px per point. The unfolded postures are
-measured in the simulator.
+(54.5 px of 1375 at 2.95 px per point), and Apple's row 4 stands on row 3's columns
+(123 from the edge to a gap before z, the globe on z, space, its dictation key on m, and
+return from a gap after m to the edge); Hex's row 4 is its own there (below). Its labels
+are 0.875 of the iPhone's there, as Apple's are: its 123 is 70 px wide folded against
+Hex's 80 at 2.95 px per point. The unfolded postures are measured in the simulator.
+
+### Shift and delete on the Duo's bottom row
+
+On the Duo shift and delete are never on row 3 (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`;
+owner, Dec 5 2026, on build 2797: "On to folded duo keyboard is not in a grid. It's only a
+grid on unfolded split. Make it nice on folded as well", then "Same with vertical duo"), as
+on the split keyboard (below). Folded (either way up), unfolded and turned, and unfolded
+upright with Labs › Join the keyboard when unfolded, row 3 is its middle keys alone: the
+letters centred on their pitch as rows 1 and 2 are, so Dvorak's three rows of ten are one
+grid and QWERTY keeps its centred z to m (whose outer keys take the touches to the sides);
+on the 123 and #+= pages the five punctuation keys are two columns each. Row 4 stands on
+row 1's ten columns (`KeyboardLayout.duoBottomRow`): 123 (ABC on the 123 pages) on the
+first, the globe on the second, shift (on the 123 pages, #+= or 123) on the third, one
+letter wide, the space bar on the fourth to seventh, centred under the letters, delete one
+and a half columns from the eighth, and return on the last one and a half. Shift and delete
+are in one place in every language, layout, page and field. Folded and upright that is 37.5,
+37.5, 37.5, 168, 59.3 and 59.3 pt (the space bar was 211.5 pt, 123 and return 59.3); turned
+57.7 pt keys and a 248.8 pt bar. There is no room for the emoji key beside the globe, so
+these keyboards show it only where iOS shows no globe, in the globe's column (the split
+keyboard has none); with neither, 123 takes both. The globe's list still reaches Apple's Emoji
+keyboard, and emoji suggestions still show in the strip. The Hex key, where Settings ›
+Keyboard › Hex key puts it in the row, and a field's extras the rows don't already have
+(`.` `/` in a URL field, `@` `.` in an email field, `.` in web search; Dvorak's `.` is on
+row 1) each take a column from the space bar, which keeps at least one. Spatial
+autocorrect, swipe typing and the missed-space reading take the keys as drawn
+(`TypingDecoder.Keys`), and Dvorak's neighbouring-key columns
+(`KeyboardLanguage.keyCoordinates`) are now exact there. An iPhone and an iPad keep
+Apple's row 3. Unit tests (`KeyboardLayoutTests`, `KeyboardDuoCoverTests`,
+`FullKeyboardEngineTests`) and simulator renders; untested on a physical Duo.
 
 ## Number row (full keyboard, iPhone)
 
@@ -898,8 +929,9 @@ iOS 26.5 and 27.2 simulators). Upright on an iPhone (and on a floating iPad keyb
 row stands on Apple's columns: 123 (and emoji) to z's right edge, the space bar from x, a
 letter-wide `.`, and a return 1.75 keys' pitch wide to the edge, so the bar ends a quarter
 pitch sooner than in a text field (Apple's: 6.7–99.3, 105.3–287, 293–326.7 and 332.3–395.7 pt
-on a 402 pt iPhone; Hex's within 0.5 pt). Turned, and on the Duo folded and split, it takes
-the URL and email fields' row, the `.` a letter wide beside the bar. A docked iPad keeps its
+on a 402 pt iPhone; Hex's within 0.5 pt). Turned, and on the Duo split, it takes
+the URL and email fields' row, the `.` a letter wide beside the bar; on the Duo's joined
+keyboards the `.` takes a column from the space bar (`duoBottomRow`). A docked iPad keeps its
 text row, as Apple's does (its `.` stays on row 3, iPad mini, iPadOS 27.2). Only that key
 changes: everything else treats the field as text (`KeyboardFieldKind.takesWords`), so
 autocorrect, swipe typing, suggestions, smart punctuation, the emoji key and emoji
@@ -1036,7 +1068,8 @@ Hex key when it sits in the row, and return on the right. The split has no emoji
 left space bar keeps most of its room (88.5 pt with the globe, against 94.1 pt beside the
 emoji key before; the right one is 140.6 pt in a text field, against 197.6 pt). The globe's
 list still reaches Apple's Emoji keyboard, if it is added; Hex's own emoji panel opens only
-from the folded or turned keyboard, and emoji suggestions still show in the strip. A field's
+where the Duo shows no globe (Shift and delete on the Duo's bottom row), and emoji
+suggestions still show in the strip. A field's
 extras the page already has (Dvorak's `.`, and `. / @` on the 123 page) aren't repeated, and
 the right space bar keeps at least a key's width: where the keys after it would leave it less
 (a URL or email field, 46.3 pt with `.` `/` and return narrowed to 94% of their widths, and
@@ -1061,9 +1094,8 @@ has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings �
 Join the keyboard when unfolded (off by default, `experiments.joinKeyboardWhenUnfolded`,
 App Group) draws one joined keyboard there instead: unfoldedWide's own 39 pt rows on a
 51.7 pt row pitch, 19 pt in from the keyboard's own side as unfoldedTall's keys sit
-from its screen's, with the iPhone's portrait bottom row (123 and the globe to z's
-right edge, the emoji key on x's column when the globe shows, space after them,
-return from m). Off, nothing changes.
+from its screen's, with the Duo's row 4 (Shift and delete on the Duo's bottom row).
+Off, nothing changes.
 
 ## iPad
 

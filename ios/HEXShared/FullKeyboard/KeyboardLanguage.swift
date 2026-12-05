@@ -886,8 +886,9 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         // Ukrainian's rows 1 and 2 are both twelve keys, and its row 3 starts under ц; Greek's
         // are both nine (row 1 ending in the tonos key), and its row 3 starts under σ; Czech's
         // both ten (row 2 ending in ´), its row 3 starting under s.
-        // Dvorak's rows 1 and 2 run edge to edge; its row 3's ten keys sit centred between shift
-        // and delete on a narrower pitch, so the columns of its outer keys are approximate.
+        // Dvorak's three rows of ten are one grid on the Duo, where shift and delete are row 4's;
+        // on an iPhone its row 3 sits between them on a narrower pitch, so there the columns of
+        // its outer keys are approximate.
         let offsets = switch letters {
         case .azerty where self == .french: [0.0, 0.0, 1.5]
         // Canada's and Switzerland's own: row 2 ends in the apostrophe key, edge to edge.
@@ -998,8 +999,9 @@ nonisolated enum KeyboardLetterLayout: String, CaseIterable, Sendable {
     case qwerty
     case qwertz
     case azerty
-    /// The standard Dvorak rows (English): ' , . P Y F G C R L and A O E U I D H T N S edge to
-    /// edge, and ; Q J K X B M W V Z between shift and delete, which stay where QWERTY's are.
+    /// The standard Dvorak rows (English): ' , . P Y F G C R L, A O E U I D H T N S and
+    /// ; Q J K X B M W V Z. On an iPhone row 3 sits between shift and delete, which stay where
+    /// QWERTY's are; on the Duo, whose shift and delete are row 4's, the rows are a grid.
     case dvorak
 
     /// What the letters page's punctuation keys type with a shift you press or caps lock (never
