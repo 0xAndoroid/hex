@@ -79,8 +79,8 @@ extension KeyboardLayout {
         let innerRightStart = right - 5 * p + G.gap
 
         // Row 4, left half: the page key, the globe, shift (on the 123 pages, their own page
-        // key), one key wide, and a space bar to the inner end. Shift follows the globe, which a
-        // phone shows always or never, and stays put across languages, layouts, pages and fields.
+        // key), one key wide, and a space bar to the inner end. Shift follows the globe, which comes
+        // with the phone's keyboard setup, and stays put across languages, layouts, pages and fields.
         var x = left
         let switchKind: KeyKind = layer == .letters ? .layerSwitch(.numbers) : .layerSwitch(.letters)
         add(switchKind, row: 3, x: x, w: G.layerSwitchWidth, label: layer == .letters ? "123" : language.lettersKeyLabel, rightHalf: false)

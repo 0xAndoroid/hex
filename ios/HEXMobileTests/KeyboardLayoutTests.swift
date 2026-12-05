@@ -1182,8 +1182,7 @@ final class KeyboardLayoutTests: XCTestCase {
 
     /// The split keyboard's space bars, read as one bar by the missed-space reading
     /// (`TypingDecoder.Keys.space`, on the unsplit keyboard), cover the two bars and the middle
-    /// they meet across, and no other key of row 4: a low tap above shift or delete is not a
-    /// space the finger missed.
+    /// they meet across, and no other key of row 4 (shift and delete were between them).
     func testSplitMissedSpaceReadsOnlyTheSpaceBars() throws {
         for language in KeyboardLanguage.allCases {
             for letters in language.letterLayouts {

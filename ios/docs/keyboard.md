@@ -1067,8 +1067,8 @@ shift (on the 123 pages, `#+=` or `123`) just left of the left one and delete ju
 the right one, beside return in the corner: the one place delete is on every layout, page and
 field there. Row 4 is 123, the globe, shift and a space bar on the left, and a space bar, the
 field's extras, the Hex key when it sits in the row, delete and return on the right. Shift
-follows the globe, which a phone shows always or never, and keeps its place across layouts,
-pages and fields. Row 4's halves are five keys wide whatever the letters, so where row 1's
+follows the globe, which comes with the phone's keyboard setup rather than what is typed, and
+keeps its place across layouts, pages and fields. Row 4's halves are five keys wide whatever the letters, so where row 1's
 halves are six (German's, Norwegian's, Swedish's, Russian's and Ukrainian's own layouts), the
 space bars end a column short of the letters' inner ends. The split has no emoji key, so the
 left space bar keeps most of its room (88.5 pt with the globe, 139.9 pt without; the right one
@@ -1094,8 +1094,10 @@ half left by one distance, which the rows' insets make the same for every row
 pitch past the left half's last key where the row shares none (Dvorak's F after Y). Keys drawn
 one above the other on the right half stay so for them, and a tap on the right space bar reads
 under the letter above it. The missed-space reading takes the two bars as one, across the
-middle they meet at (`TypingDecoder.Keys.space`), so a low tap above shift or delete is never
-read as a space. Apple's split
+middle they meet at (`TypingDecoder.Keys.space`), so shift and delete are no longer under it;
+its half-key slack past each end still reaches a little way into them, as it does beside the
+joined keyboards' one bar. Where row 1's halves are six keys, the rectangle also spans the one or
+two inner letter columns above the middle, as it did before. Apple's split
 follows its own Split Keyboard preference, which a keyboard extension
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›
