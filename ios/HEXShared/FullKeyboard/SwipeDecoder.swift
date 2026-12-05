@@ -728,7 +728,7 @@ nonisolated struct SwipeDecoder: Sendable {
 
 extension KeyboardLayout {
     func joinedForSwipe(_ point: CGPoint) -> CGPoint {
-        guard let split, split.sharesMiddleKeys else { return point }
+        guard let split, split.pushesTogether else { return point }
         if point.x <= split.leftEdge { return point }
         if point.x >= split.rightEdge { return CGPoint(x: point.x - split.shift, y: point.y) }
         let across = (point.x - split.leftEdge) / max(1, split.rightEdge - split.leftEdge)

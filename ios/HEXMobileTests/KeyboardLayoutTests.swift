@@ -326,7 +326,7 @@ final class KeyboardLayoutTests: XCTestCase {
                 }
             }
             XCTAssertEqual(area.maxY, layout.totalHeight, accuracy: 0.001)
-            if split.sharesMiddleKeys {
+            if split.pushesTogether {
                 XCTAssertLessThan(layout.unsplitX(split.rightEdge), split.middle, describe(layout))
             } else {
                 XCTAssertEqual(layout.unsplitX(split.rightEdge), split.rightEdge, describe(layout))
@@ -935,16 +935,13 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(held("e", .french, .qwertz), held("e", .french, .azerty), "French's letters all have keys")
     }
 
-    /// The standard Dvorak rows: ' , . P Y F G C R L and A O E U I D H T N S on QWERTY's row-1
-    /// columns, and ; Q J K X B M W V Z, ten keys evenly between shift and delete, which keep
-    /// QWERTY's keycaps, as does the bottom row, on every joined keyboard; the punctuation keys
-    /// type ", <, > and : with shift.
     func testDvorakIsTheStandardLayout() throws {
         let shapes: [(CGFloat, KeyboardOrientation, KeyboardPosture, CGFloat, KeyboardPhoneSize, KeyboardPadPlacement?, Bool)] = [
             (320, .portrait, .phone, 0, .regular, nil, false),
             (375, .portrait, .phone, 0, .homeButton, nil, false),
             (402, .portrait, .phone, 0, .regular, nil, false),
             (440, .portrait, .phone, 0, .large, nil, false),
+            (667, .landscape, .phone, 0, .regular, nil, false),
             (874, .landscape, .phone, 0, .regular, nil, false),
             (956, .landscape, .phone, 60, .regular, nil, false),
             (452, .portrait, .cover, 7, .regular, nil, false),
@@ -979,7 +976,6 @@ final class KeyboardLayoutTests: XCTestCase {
                     let gap = dvorak.metrics.gap
                     let qwertyShift = try XCTUnwrap(qwerty.key(.shift)).frame, qwertyDelete = try XCTUnwrap(qwerty.key(.delete)).frame
                     if width == 320 {
-                        // QWERTY's shift and delete would leave the ten keys 17.5 pt: the row's twelve share it.
                         XCTAssertEqual(shift.minX, qwertyShift.minX, accuracy: 0.001, label)
                         XCTAssertEqual(delete.maxX, qwertyDelete.maxX, accuracy: 0.001, label)
                         XCTAssertEqual(shift.width, try XCTUnwrap(row3.first).frame.width, accuracy: 0.001, label)
@@ -1016,8 +1012,6 @@ final class KeyboardLayoutTests: XCTestCase {
         }
     }
 
-    /// Delete is where QWERTY's letters page has it on every page of the Dvorak keyboard, and its
-    /// 123 and #+= pages are QWERTY's.
     func testDvorakKeepsDeleteOnEveryPage() {
         for (width, posture, inset) in [(CGFloat(402), KeyboardPosture.phone, CGFloat(0)), (452, .cover, 7), (801, .unfoldedWide, 75)] {
             let qwerty = KeyboardLayout(width: width, language: .english, posture: posture, windowInset: inset)
@@ -1031,9 +1025,6 @@ final class KeyboardLayoutTests: XCTestCase {
         }
     }
 
-    /// The Duo unfolded upright splits Dvorak five and five (F and B on the right half), every
-    /// row on Apple's split pitch, shift and delete where QWERTY's split has them, and no key
-    /// on both halves.
     func testDvorakSplitsFiveAndFiveOnTheUnfoldedDuo() throws {
         let layout = KeyboardLayout(width: 801, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
         let qwerty = KeyboardLayout(width: 801, language: .english, posture: .unfoldedWide, windowInset: 75)
@@ -1052,7 +1043,7 @@ final class KeyboardLayoutTests: XCTestCase {
             let inner = (try XCTUnwrap(half(row, right: false).last), try XCTUnwrap(half(row, right: true).first))
             XCTAssertLessThan(inner.0.hitFrame.maxX, inner.1.hitFrame.minX, "row \(row + 1): the middle is no key's")
         }
-        XCTAssertEqual(split, qwerty.split.map { SplitGeometry(leftEdge: $0.leftEdge, rightEdge: $0.rightEdge, sharesMiddleKeys: false) })
+        XCTAssertEqual(split, qwerty.split.map { SplitGeometry(leftEdge: $0.leftEdge, rightEdge: $0.rightEdge, pushesTogether: false) })
         XCTAssertEqual(layout.key(.shift)?.frame, qwerty.key(.shift)?.frame)
         XCTAssertEqual(layout.key(.delete)?.frame, qwerty.key(.delete)?.frame)
         XCTAssertEqual(layout.key(.delete)?.row, 2)
@@ -1067,18 +1058,25 @@ final class KeyboardLayoutTests: XCTestCase {
     /// middle key is on both halves (QWERTY's G and V). Dvorak's halves share none, so Spatial
     /// autocorrect and swipe typing read them where they're drawn: pushed together, row 2's D
     /// would land on I and row 3's B on J.
-    func testSplitDvorakLettersKeepTheirOwnPlacesForTheDecoders() throws {
-        let layout = KeyboardLayout(width: 801, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
-        XCTAssertEqual(layout.split?.sharesMiddleKeys, false)
-        XCTAssertEqual(KeyboardLayout(width: 801, language: .english, posture: .unfoldedWide, windowInset: 75).split?.sharesMiddleKeys, true)
-        let keys = try XCTUnwrap(TypingDecoder.Keys(layout: layout))
-        let centres = Array(keys.centres)
-        XCTAssertEqual(centres.count, 26)
-        for (i, a) in centres.enumerated() {
-            for b in centres[(i + 1)...] {
-                XCTAssertGreaterThan(hypot(a.value.x - b.value.x, a.value.y - b.value.y), SplitGeometry.keyWidth, "\(a.key) and \(b.key)")
+    func testSplitDecodersPutNoTwoLettersOnOneSpot() throws {
+        for language in KeyboardLanguage.allCases {
+            for letters in language.letterLayouts {
+                let layout = KeyboardLayout(width: 801, language: language, letters: letters, posture: .unfoldedWide, windowInset: 75)
+                let centres = Array(try XCTUnwrap(TypingDecoder.Keys(layout: layout)).centres)
+                for (i, a) in centres.enumerated() {
+                    for b in centres[(i + 1)...] {
+                        XCTAssertGreaterThan(
+                            hypot(a.value.x - b.value.x, a.value.y - b.value.y), SplitGeometry.keyWidth,
+                            "\(language) \(letters): \(a.key) and \(b.key)"
+                        )
+                    }
+                }
             }
         }
+        let layout = KeyboardLayout(width: 801, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
+        XCTAssertEqual(layout.split?.pushesTogether, false)
+        XCTAssertEqual(KeyboardLayout(width: 801, language: .english, posture: .unfoldedWide, windowInset: 75).split?.pushesTogether, true)
+        XCTAssertEqual(try XCTUnwrap(TypingDecoder.Keys(layout: layout)).centres.count, 26)
         let d = try XCTUnwrap(layout.key(.character("d"))).frame
         let point = CGPoint(x: d.midX, y: d.midY)
         XCTAssertEqual(layout.joinedForSwipe(point), point)

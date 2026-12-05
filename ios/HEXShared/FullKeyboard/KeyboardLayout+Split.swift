@@ -133,8 +133,19 @@ extension KeyboardLayout {
             let hitFrame = CGRect(x: target.minX, y: target.minY, width: target.width, height: top - target.minY)
             keys.append(KeyboardKey(kind: .hex, row: -1, frame: frame, hitFrame: hitFrame, label: "hex"))
         }
-        let sharesMiddleKeys = rows.contains { $0.count > 1 && $0.count % 2 == 1 }
-        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, sharesMiddleKeys: sharesMiddleKeys))
+        let shift = rightEdge - leftEdge - G.gap
+        let pushesTogether = (0...2).allSatisfy { row in
+            let characters = drawn.filter { key in
+                guard key.row == row, case .character = key.kind else { return false }
+                return true
+            }
+            return characters.filter { $0.rightHalf }.allSatisfy { right in
+                characters.filter { !$0.rightHalf }.allSatisfy { left in
+                    left.kind == right.kind || abs(right.frame.minX - shift - left.frame.minX) >= G.keyWidth
+                }
+            }
+        }
+        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, pushesTogether: pushesTogether))
     }
 }
 

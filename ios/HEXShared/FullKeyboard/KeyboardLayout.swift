@@ -739,6 +739,9 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     /// share Apple's turned keyboard uses. Every other posture draws its labels as they are.
     static let coverLabelScale: CGFloat = 0.875
     var keyLabelScale: CGFloat { posture == .cover && orientation == .portrait ? Self.coverLabelScale : 1 }
+    /// No keycap is narrower (`KeyboardLayoutTests` holds every layout to it); Ukrainian's twelve-key
+    /// rows come closest, 20.7 pt at 320 pt.
+    static let narrowestKey: CGFloat = 20
 
     /// Settings › Keyboard › Number row's band is above row 1 (`KeyboardMetrics.numberRowHeight`);
     /// its digits show on every page but 123 (`drawsNumberRow`).
@@ -865,10 +868,10 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     }
 
     /// `x` as it would be with the halves pushed together, so a tap on the right half's G and
-    /// one on the left half's land on the same key for Spatial autocorrect. Halves that share no
-    /// key keep `x` (`SplitGeometry.sharesMiddleKeys`).
+    /// one on the left half's land on the same key for Spatial autocorrect. Halves that can't be
+    /// pushed together keep `x` (`SplitGeometry.pushesTogether`).
     func unsplitX(_ x: CGFloat) -> CGFloat {
-        guard let split, split.sharesMiddleKeys, x >= split.middle else { return x }
+        guard let split, split.pushesTogether, x >= split.middle else { return x }
         return x - split.shift
     }
 
@@ -1027,8 +1030,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         // long for full-size shift and delete (Russian's nine) narrows them to fit instead, as
         // Apple's Russian keyboard does. Dvorak's ten narrow themselves between full-size shift
         // and delete instead, so its delete is where every other layout and page has it, unless
-        // that leaves them under 20 pt (17.5 at 320 pt: a Display Zoom iPhone, a floating iPad):
-        // then the row's twelve keys share it evenly, as the twelve keys of Ukrainian's rows do.
+        // that leaves them narrower than `narrowestKey` (17.5 pt at 320 pt: a Display Zoom
+        // iPhone, a floating iPad): then the row's twelve keys share it evenly.
         let middle = rows[2]
         let count = CGFloat(middle.count)
         let dvorak = layer == .letters && letters == .dvorak
@@ -1036,7 +1039,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         var middleW = lw
         if dvorak {
             middleW = (right - left - 2 * modW - (count + 1) * m.gap) / count
-            if middleW < 20 {
+            if middleW < Self.narrowestKey {
                 middleW = (right - left - (count + 1) * m.gap) / (count + 2)
                 row3ModW = middleW
             }
@@ -1264,11 +1267,12 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     /// The left half's right edge (row 1's last keycap) and the right half's left edge.
     let leftEdge: CGFloat
     let rightEdge: CGFloat
-    /// Whether a row gives its middle key to both halves (`halves`). Only then does one shift
-    /// push every row's halves together: Apple's rows step inward on both halves, so where no
-    /// key is shared (Dvorak, plain AZERTY, Czech, Ukrainian's twelve keys) pushing them together
-    /// would put row 2's and row 3's first right-half keys on left-half keys.
-    let sharesMiddleKeys: Bool
+    /// Whether moving the right half left by `shift` lands no letter on another letter of its
+    /// row, so the decoders can read the halves as one keyboard (QWERTY's right G and V land on
+    /// their left copies). Rows step inward on both halves, so one shift can't join every row
+    /// of some layouts: it would put Dvorak's D on I and B on J, and Spanish's and the French
+    /// layouts' H on G. Those are read where they are drawn, a key on both halves at its right copy.
+    let pushesTogether: Bool
 
     /// Touches right of this belong to the right half.
     var middle: CGFloat { (leftEdge + rightEdge) / 2 }

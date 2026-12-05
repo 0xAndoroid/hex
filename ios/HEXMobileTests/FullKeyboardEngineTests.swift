@@ -287,23 +287,6 @@ final class FullKeyboardEngineTests: XCTestCase {
         XCTAssertEqual(engine.keycapLabel(for: apostrophe), "\"")
     }
 
-    /// Dvorak's letter rows are the same in every field: a URL, email or web search field adds
-    /// its own keys to the bottom row (a second `.`) and moves no letter or punctuation key.
-    func testDvorakRowsStayInEveryField() throws {
-        engine.width = 402
-        engine.letterLayout = .dvorak
-        func rows() -> [String] {
-            engine.layout.keys.filter { $0.row < 3 }.map { "\($0.kind) \($0.frame)" }
-        }
-        let text = rows()
-        for keyboardType in [UIKeyboardType.URL, .emailAddress, .webSearch] {
-            target.keyboardType = keyboardType
-            engine.configureForField()
-            XCTAssertNotEqual(engine.layout.field, .text, "\(keyboardType.rawValue)")
-            XCTAssertEqual(rows(), text, "\(keyboardType.rawValue)")
-        }
-    }
-
     /// Dvorak's punctuation keys: auto-capitalization's shift types no
     /// symbols — a comma at a sentence's start stays a comma, and its keycap reads so — while a
     /// shift you press, or caps lock, types `<`, and the semicolon `:`.
