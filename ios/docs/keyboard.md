@@ -991,7 +991,7 @@ split keyboard the comma takes from the left half's bar and the period from the 
 half's, each bar keeping its inner edge. Neither is added unless the bar still holds a
 letter-wide space after them (on an upright iPhone showing both the globe and emoji keys
 with the Hex key beside space there isn't room, so they're skipped; on the Duo's split
-keyboard the left bar beside the globe and shift is too short for the comma, so only the
+keyboard the left bar after the globe and shift is too short for the comma, so only the
 period is added there; on the Duo's other keyboards, with the Hex key in the row too, the bar
 keeps exactly one letter's width between them). A bar left exactly a letter wide counts,
 to a thousandth of a point. They type `,` and `.`
@@ -1060,23 +1060,27 @@ half, as on Apple's split keyboard, and Dvorak's three rows of ten are a straigh
 keys a half in every row. The 123 and #+= pages keep every row at the sides, a grid (`. , ?`
 under the first three columns, `? ! '` under the last three). Unlike Apple's, shift and delete are not on row 3 (owner, Dec 5 2026, on build
 2796: "it's still staggered. And backspace at the bottom is tough because of the shift key
-squishing"): they are row 4's thumb keys, one key wide, shift (on the 123 pages, `#+=` or
-`123`) at the left half's inner end and delete at the right half's, the one place delete is
-on every layout, page and field there. Row 4's halves are five keys wide whatever the letters,
-so where row 1's halves are six (German's, Norwegian's, Swedish's, Russian's and Ukrainian's
-own layouts), shift and delete stand a column short of the letters' inner ends. Row 4 is 123,
-the globe, a space bar and shift on the left, and delete, a space bar, the field's extras, the
-Hex key when it sits in the row, and return on the right. The split has no emoji key, so the
-left space bar keeps most of its room (88.5 pt with the globe, against 94.1 pt beside the
-emoji key before; the right one is 140.6 pt in a text field, against 197.6 pt). The globe's
-list still reaches Apple's Emoji keyboard, if it is added; Hex's own emoji panel opens only
-where the Duo shows no globe (Shift and delete on the Duo's bottom row), and emoji
-suggestions still show in the strip. A field's
-extras the page already has (Dvorak's `.`, and `. / @` on the 123 page) aren't repeated, and
-the right space bar keeps at least a key's width: where the keys after it would leave it less
-(a URL or email field, 46.3 pt with `.` `/` and return narrowed to 94% of their widths, and
-with the Hex key in the row too, 68%), they narrow alike. Delete's word slide works as on the
-other postures: from delete, each key width left, into the middle, deletes a word.
+squishing"): they are on row 4, one key wide, either side of the space bars, as on the Duo's
+joined keyboards (owner, Dec 5 2026, on build 2798: "Can we get the unfolded version to be the
+same as the folded version?"). The two space bars meet the middle at the halves' inner ends,
+shift (on the 123 pages, `#+=` or `123`) just left of the left one and delete just right of
+the right one, beside return in the corner: the one place delete is on every layout, page and
+field there. Row 4 is 123, the globe, shift and a space bar on the left, and a space bar, the
+field's extras, the Hex key when it sits in the row, delete and return on the right. Shift
+follows the globe, which comes with the phone's keyboard setup rather than what is typed, and
+keeps its place across layouts, pages and fields. Row 4's halves are five keys wide whatever the letters, so where row 1's
+halves are six (German's, Norwegian's, Swedish's, Russian's and Ukrainian's own layouts), the
+space bars end a column short of the letters' inner ends. The split has no emoji key, so the
+left space bar keeps most of its room (88.5 pt with the globe, 139.9 pt without; the right one
+is 140.6 pt in a text field). The globe's list still reaches Apple's Emoji keyboard, if it is
+added; Hex's own emoji panel opens only where the Duo shows no globe (Shift and delete on the
+Duo's bottom row), and emoji suggestions still show in the strip. A field's extras the page
+already has (Dvorak's `.`, and `. / @` on the 123 page) aren't repeated, and the right space bar
+keeps at least a key's width: where the extras and the Hex key would leave it less (a URL or
+email field, 46.3 pt with `.` `/` narrowed to 90% of their widths, and with the Hex key in the
+row too, 51%), they narrow alike, and delete and return keep theirs. Delete's word slide works
+as on the other postures: from delete, each key width left, over the right space bar, deletes
+a word.
 The strip sits over the right half, where Apple's predictions are. The Full
 Access hint runs across the empty band over the other half, so both of its lines read
 whole, and a live dictation's recording bar and words keep a centred column no wider
@@ -1089,7 +1093,11 @@ half left by one distance, which the rows' insets make the same for every row
 (`SplitGeometry.Join`), onto the left copy of a key on both halves (QWERTY's G and V), or one
 pitch past the left half's last key where the row shares none (Dvorak's F after Y). Keys drawn
 one above the other on the right half stay so for them, and a tap on the right space bar reads
-under the letter above it. Apple's split
+under the letter above it. The missed-space reading takes the two bars as one, across the
+middle they meet at (`TypingDecoder.Keys.space`), so shift and delete are no longer under it;
+its half-key slack past each end still reaches a little way into them, as it does beside the
+joined keyboards' one bar. Where row 1's halves are six keys, the rectangle also spans the one or
+two inner letter columns above the middle, as it did before. Apple's split
 follows its own Split Keyboard preference, which a keyboard extension
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›

@@ -412,8 +412,9 @@ nonisolated struct TypingDecoder {
         var pitch: CGSize
         /// The bottom letter row's centre, below which a tap may have been meant for space.
         var bottomRowY: CGFloat
-        /// The space bar's keycap as on the unsplit keyboard (both bars on a split one), or
-        /// nil when unknown: a bottom-row tap above it may have been meant for space.
+        /// The space bar's keycap as on the unsplit keyboard (on a split one, both bars and the
+        /// middle they meet across), or nil when unknown: a bottom-row tap above it may have
+        /// been meant for space.
         var space: CGRect?
 
         init(
