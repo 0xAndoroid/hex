@@ -3,8 +3,8 @@ import XCTest
 @testable import HEX
 
 /// The iPhone Duo folded, measured beside Apple's keyboard on its 466 pt cover screen: Apple's
-/// keycaps start 54.5 px of 1375 in at 2.95 px per point, and its bottom row stands on row 3's
-/// columns.
+/// keycaps start 54.5 px of 1375 in at 2.95 px per point. Hex's row 4 holds shift and delete,
+/// on row 1's columns.
 final class KeyboardDuoCoverTests: XCTestCase {
     private let screenWidth: CGFloat = 466
 
@@ -28,48 +28,49 @@ final class KeyboardDuoCoverTests: XCTestCase {
         }
     }
 
-    /// Folded, Apple's row 4 stands on row 3's columns: 123 from the edge to a gap before z,
-    /// the globe on z, space from x, and return from a gap after m to the edge.
-    func testCoverBottomRowStandsOnRowThreesColumns() {
+    /// Folded, shift and delete are row 4's (`KeyboardLayout.duoBottomRow`), on row 1's
+    /// columns: 123 on q's, the globe on w's, shift on e's, the space bar from r's to u's,
+    /// centred, delete from i's one and a half columns wide, and return to p's right edge.
+    func testCoverBottomRowHoldsShiftAndDeleteOnRowOnesColumns() throws {
         for (layout, _) in coverLayouts() {
             let gap = layout.metrics.gap
-            let q = layout.key(.character("q"))!.frame
-            let p = layout.key(.character("p"))!.frame
-            let x = layout.key(.character("x"))!.frame
-            let z = layout.key(.character("z"))!.frame
-            let m = layout.key(.character("m"))!.frame
-            let page = layout.key(.layerSwitch(.numbers))!.frame
-            let globe = layout.key(.globe)!.frame
-            let space = layout.key(.space)!.frame
-            let ret = layout.key(.returnKey)!.frame
+            let row1 = layout.keys.filter { $0.row == 0 }.sorted { $0.frame.minX < $1.frame.minX }.map(\.frame)
+            let pitch = row1[1].minX - row1[0].minX
             let name = "\(layout.width) pt view"
-            XCTAssertEqual(page.minX, q.minX, accuracy: 0.001, name)
-            XCTAssertEqual(page.width, 1.5 * (q.width + gap) - gap, accuracy: 0.001, name)
-            XCTAssertEqual(page.maxX + gap, z.minX, accuracy: 0.001, name)
-            XCTAssertEqual(globe.minX, z.minX, accuracy: 0.001, name)
-            XCTAssertEqual(globe.width, z.width, accuracy: 0.001, name)
-            XCTAssertEqual(space.minX, x.minX, accuracy: 0.001, name)
-            XCTAssertEqual(ret.minX, m.maxX + gap, accuracy: 0.001, name)
-            XCTAssertEqual(ret.maxX, p.maxX, accuracy: 0.001, name)
+            let expected: [(kind: KeyKind, column: CGFloat, columns: CGFloat)] = [
+                (.layerSwitch(.numbers), 0, 1), (.globe, 1, 1), (.shift, 2, 1), (.space, 3, 4), (.delete, 7, 1.5), (.returnKey, 8.5, 1.5),
+            ]
+            let row4 = layout.keys.filter { $0.row == 3 }.sorted { $0.frame.minX < $1.frame.minX }
+            XCTAssertEqual(row4.map(\.kind), expected.map(\.kind), name)
+            for (kind, column, columns) in expected {
+                let frame = try XCTUnwrap(layout.key(kind), "\(name) \(kind)").frame
+                XCTAssertEqual(frame.minX, row1[0].minX + column * pitch, accuracy: 0.001, "\(name) \(kind)")
+                XCTAssertEqual(frame.width, columns * pitch - gap, accuracy: 0.001, "\(name) \(kind)")
+            }
+            XCTAssertEqual(try XCTUnwrap(layout.key(.returnKey)).frame.maxX, row1[9].maxX, accuracy: 0.001, name)
+            XCTAssertEqual(try XCTUnwrap(layout.key(.space)).frame.midX, layout.width / 2, accuracy: 0.001, name)
+            XCTAssertTrue(layout.keys.filter { $0.row == 2 }.allSatisfy { $0.character != nil }, "\(name): row 3 is letters only")
         }
     }
 
-    /// Everywhere else row 4's leading keys stay one letter wide from the edge, as they were.
-    func testOnlyTheFoldedCoverScreenWidensThePageKey() {
-        for layout in [
-            KeyboardLayout(width: 528, orientation: .landscape, showsGlobe: true, posture: .cover, windowInset: 75),
-            KeyboardLayout(width: 874, orientation: .landscape, showsEmoji: true),
-            KeyboardLayout(width: 655, posture: .unfoldedTall, windowInset: 7),
-            KeyboardLayout(width: 402),
-        ] {
-            XCTAssertNil(layout.metrics.bottomRowLeadColumn, "\(layout.width) pt \(layout.posture)")
+    /// Row 4's second column is the globe's; with no globe the emoji key (Hex's emoji panel) has
+    /// it, and with neither the page key takes both. With the globe there is no emoji key.
+    func testCoverBottomRowsSecondColumnIsTheGlobeOrElseTheEmojiKey() throws {
+        func cover(globe: Bool, emoji: Bool) -> KeyboardLayout {
+            KeyboardLayout(width: 452, showsGlobe: globe, showsEmoji: emoji, posture: .cover, windowInset: 7)
         }
-        let landscape = KeyboardLayout(width: 528, orientation: .landscape, showsGlobe: true, posture: .cover, windowInset: 75)
-        let page = landscape.key(.layerSwitch(.numbers))!.frame
-        let q = landscape.key(.character("q"))!.frame
-        let globe = landscape.key(.globe)!.frame
-        XCTAssertEqual(page.width, q.width, accuracy: 0.001)
-        XCTAssertEqual(globe.minX, q.maxX + landscape.metrics.gap, accuracy: 0.001)
+        let both = cover(globe: true, emoji: true)
+        let globe = try XCTUnwrap(both.key(.globe)).frame
+        XCTAssertNil(both.key(.emoji))
+        XCTAssertEqual(cover(globe: false, emoji: true).key(.emoji)?.frame, globe)
+        let neither = cover(globe: false, emoji: false)
+        let page = try XCTUnwrap(neither.key(.layerSwitch(.numbers))).frame
+        XCTAssertEqual(page.minX, neither.key(.character("q"))?.frame.minX ?? -1, accuracy: 0.001)
+        XCTAssertEqual(page.maxX, globe.maxX, accuracy: 0.001)
+        for layout in [both, cover(globe: false, emoji: true), neither] {
+            XCTAssertEqual(layout.key(.shift)?.frame, both.key(.shift)?.frame)
+            XCTAssertEqual(layout.key(.space)?.frame, both.key(.space)?.frame)
+        }
     }
 
     /// Folded, Apple's key labels are 0.875 of its upright iPhone's: its 123's label is 70 px

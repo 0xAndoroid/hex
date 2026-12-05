@@ -169,6 +169,13 @@ nonisolated enum KeyboardPosture: Equatable, Sendable {
     /// unfolded asks for the joined one. Apple's Split Keyboard preference can't be read.
     var splitsKeyboard: Bool { self == .unfoldedWide }
 
+    /// On the Duo shift and delete are row 4 keys in every posture (owner, Dec 5 2026: "On to
+    /// folded duo keyboard is not in a grid ... Make it nice on folded as well", "Same with
+    /// vertical duo"), so the letter rows keep their whole width and delete has one place on
+    /// every layout, page and field (`KeyboardLayout.duoBottomRow`, `buildSplitKeys`). An
+    /// iPhone and an iPad keep Apple's row 3.
+    var putsShiftAndDeleteOnBottomRow: Bool { self != .phone }
+
     /// iOS draws a band of its own above a third-party keyboard here, so the strip needs no gap
     /// under it to sit as far above the keys as Apple's predictive bar does.
     var hasSystemBand: Bool { self != .phone }
@@ -202,17 +209,11 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
     /// How much shorter row 4's keycaps are than the others: where Apple's row 4 reaches
     /// below the bottom of a third-party keyboard's view, Hex's keeps Apple's top edge.
     var bottomRowTrim: CGFloat = 0
-    /// Row 4 on the letter columns, as Apple's is turned and on the Duo folded: the page key,
-    /// the globe and emoji on row 1's columns from q (`bottomRowLeadColumn`), space after them,
-    /// and return from this many letter pitches in (8, o's column, turned; 8.5, row 2's l
-    /// column, on the Duo, where Apple's dictation key sits on m before it). nil: the iPhone's
-    /// portrait row.
+    /// Row 4 on the letter columns, as Apple's is on a turned iPhone: the page key, the globe
+    /// and emoji one letter wide each from q's column, space after them, and return from this
+    /// many letter pitches in (8, o's column). nil: the iPhone's portrait row, and the Duo, which
+    /// draws its own row 4 (`KeyboardLayout.duoBottomRow`).
     var bottomRowReturnColumn: CGFloat?
-    /// How many of row 1's columns row 4's first key takes from its edge, where
-    /// `bottomRowReturnColumn` places that row: 1.5 on the Duo folded, where Apple's 123 runs
-    /// from the edge to a gap before z's column and the globe stands on z; nil, one letter
-    /// wide, as it is turned.
-    var bottomRowLeadColumn: CGFloat?
     /// Shift and delete (and #+=, 123 on row 3) as a share of a letter's width, where it isn't
     /// the portrait rule (`KeyboardLayout.modifierWidth`): 1.33 turned, as Apple's on every iPhone.
     var modifierLetterRatio: CGFloat?
@@ -502,8 +503,6 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             keysTop: base.keysTop,
             keysBottom: coverPortrait ? 7 : orientation == .portrait ? 5 : base.keysBottom,
             cornerRadius: coverPortrait ? 9.8 : base.cornerRadius,
-            bottomRowReturnColumn: coverPortrait ? 8.5 : base.bottomRowReturnColumn,
-            bottomRowLeadColumn: coverPortrait ? 1.5 : base.bottomRowLeadColumn,
             modifierLetterRatio: base.modifierLetterRatio
         )
     }
@@ -517,7 +516,6 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             stripTop: stripTop, stripHeight: stripHeight ?? self.stripHeight, stripBottom: stripBottom ?? self.stripBottom,
             keysTop: keysTop, keysBottom: keysBottom, cornerRadius: cornerRadius,
             bottomRowTrim: bottomRowTrim, bottomRowReturnColumn: bottomRowReturnColumn,
-            bottomRowLeadColumn: bottomRowLeadColumn,
             modifierLetterRatio: modifierLetterRatio, pad: pad, accentCellWidth: accentCellWidth,
             numberRowHeight: numberRowHeight
         )
@@ -546,7 +544,6 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             stripTop: stripTop, stripHeight: stripHeight, stripBottom: stripBottom,
             keysTop: keysTop, keysBottom: keysBottom, cornerRadius: cornerRadius,
             bottomRowTrim: bottomRowTrim, bottomRowReturnColumn: bottomRowReturnColumn,
-            bottomRowLeadColumn: bottomRowLeadColumn,
             modifierLetterRatio: modifierLetterRatio, pad: pad, accentCellWidth: accentCellWidth,
             numberRowHeight: numberRowHeight * scale
         )
@@ -724,7 +721,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 language: language,
                 letters: letters,
                 hexPlacement: hexPlacement,
-                joinedUnfoldedWide: joinsUnfoldedKeyboard && posture == .unfoldedWide && orientation == .portrait,
+                shiftAndDeleteOnBottomRow: posture.putsShiftAndDeleteOnBottomRow,
                 commaPeriodKeys: self.commaPeriodKeys
             )
             self.split = nil
@@ -958,10 +955,10 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         }
     }
 
-    /// `joinedUnfoldedWide` is the Duo unfolded upright with Settings › Labs › Join the
-    /// keyboard when unfolded on: its rows keep the split keyboard's 39 pt keycaps, under the
-    /// portrait bottom row's columns. `commaPeriodKeys` is Settings › Labs › Comma and period
-    /// keys, already narrowed to the letters page in a text field on an iPhone.
+    /// `shiftAndDeleteOnBottomRow` is the Duo (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`):
+    /// row 3 is its middle keys alone and row 4 is `duoBottomRow`. `commaPeriodKeys` is Settings
+    /// › Labs › Comma and period keys, already narrowed to the letters page in a text field on
+    /// an iPhone.
     private static func buildKeys(
         width: CGFloat,
         metrics m: KeyboardMetrics,
@@ -973,7 +970,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         language: KeyboardLanguage,
         letters: KeyboardLetterLayout,
         hexPlacement placement: HexKeyPlacement,
-        joinedUnfoldedWide: Bool,
+        shiftAndDeleteOnBottomRow: Bool,
         commaPeriodKeys: Bool
     ) -> [KeyboardKey] {
         let innerWidth = width - 2 * inset
@@ -1024,45 +1021,56 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             addCharacters(chars, row: row, startX: centredStart(count: chars.count, keyWidth: lw), keyWidth: lw)
         }
 
-        // Row 3: shift (or the symbol-page switch), the middle keys, delete. A letter row too
-        // long for full-size shift and delete (Russian's nine) narrows them to fit instead, as
-        // Apple's Russian keyboard does. Dvorak's ten narrow themselves between full-size shift
-        // and delete instead, so its delete is where every other layout and page has it, unless
-        // that leaves them narrower than `narrowestKey` (17.5 pt at 320 pt: a Display Zoom
-        // iPhone, a floating iPad): then the row's twelve keys share it evenly.
+        // Row 3. On the Duo, its middle keys alone: shift and delete are row 4's (`duoBottomRow`),
+        // the letters centred on their pitch as rows 1 and 2 are (Dvorak's ten under row 1's
+        // columns, a grid), and the 123 pages' punctuation two columns each.
         let middle = rows[2]
         let count = CGFloat(middle.count)
-        let dvorak = layer == .letters && letters == .dvorak
-        var row3ModW = modW
-        var middleW = lw
-        if dvorak {
-            middleW = (right - left - 2 * modW - (count + 1) * m.gap) / count
-            if middleW < Self.narrowestKey {
-                middleW = (right - left - (count + 1) * m.gap) / (count + 2)
-                row3ModW = middleW
+        if shiftAndDeleteOnBottomRow {
+            if layer == .letters {
+                addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
+            } else {
+                addCharacters(middle, row: 2, startX: left, keyWidth: 10 / count * (referenceW + m.gap) - m.gap)
             }
-        } else if layer == .letters {
-            row3ModW = min(modW, (innerWidth - 2 * m.side - count * lw - (count + 1) * m.gap) / 2)
-        }
-        switch layer {
-        case .letters:
-            add(.shift, row: 2, x: left, w: row3ModW, label: "shift")
-        case .numbers:
-            add(.layerSwitch(.symbols), row: 2, x: left, w: modW, label: "#+=")
-        case .symbols:
-            add(.layerSwitch(.numbers), row: 2, x: left, w: modW, label: "123")
-        }
-        if dvorak {
-            addCharacters(middle, row: 2, startX: left + row3ModW + m.gap, keyWidth: middleW)
-        } else if layer == .letters {
-            addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
         } else {
-            // Apple's punctuation row: five wide keys aligned to the s..k columns between modifiers.
-            let edgeGap = 1.5 * (lw + m.gap) - modW
-            let middleW = (innerWidth - 2 * m.side - 2 * modW - 2 * edgeGap - (count - 1) * m.gap) / count
-            addCharacters(middle, row: 2, startX: left + modW + edgeGap, keyWidth: middleW)
+            // Elsewhere Apple's: shift (or the symbol-page switch), the middle keys, delete. A letter
+            // row too long for full-size shift and delete (Russian's nine) narrows them to fit instead, as
+            // Apple's Russian keyboard does. Dvorak's ten narrow themselves between full-size shift
+            // and delete instead, so its delete is where every other layout and page has it, unless
+            // that leaves them narrower than `narrowestKey` (17.5 pt at 320 pt: a Display Zoom
+            // iPhone, a floating iPad): then the row's twelve keys share it evenly.
+            let dvorak = layer == .letters && letters == .dvorak
+            var row3ModW = modW
+            var middleW = lw
+            if dvorak {
+                middleW = (right - left - 2 * modW - (count + 1) * m.gap) / count
+                if middleW < Self.narrowestKey {
+                    middleW = (right - left - (count + 1) * m.gap) / (count + 2)
+                    row3ModW = middleW
+                }
+            } else if layer == .letters {
+                row3ModW = min(modW, (innerWidth - 2 * m.side - count * lw - (count + 1) * m.gap) / 2)
+            }
+            switch layer {
+            case .letters:
+                add(.shift, row: 2, x: left, w: row3ModW, label: "shift")
+            case .numbers:
+                add(.layerSwitch(.symbols), row: 2, x: left, w: modW, label: "#+=")
+            case .symbols:
+                add(.layerSwitch(.numbers), row: 2, x: left, w: modW, label: "123")
+            }
+            if dvorak {
+                addCharacters(middle, row: 2, startX: left + row3ModW + m.gap, keyWidth: middleW)
+            } else if layer == .letters {
+                addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
+            } else {
+                // Apple's punctuation row: five wide keys aligned to the s..k columns between modifiers.
+                let edgeGap = 1.5 * (lw + m.gap) - modW
+                let middleW = (innerWidth - 2 * m.side - 2 * modW - 2 * edgeGap - (count - 1) * m.gap) / count
+                addCharacters(middle, row: 2, startX: left + modW + edgeGap, keyWidth: middleW)
+            }
+            add(.delete, row: 2, x: right - row3ModW, w: row3ModW, label: "delete")
         }
-        add(.delete, row: 2, x: right - row3ModW, w: row3ModW, label: "delete")
 
         // Row 4: 123/ABC, globe?, emoji?, space, field extras (@ . / . /), Hex, return.
         let layoutField: KeyboardFieldKind = field.isNumberPad ? .text : field
@@ -1095,27 +1103,29 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             trailing.append((.dismiss, referenceW, "dismiss"))
         }
 
-        if layoutField == .text, let returnColumn = m.bottomRowReturnColumn {
-            // Turned, and on the Duo folded: the page key, the globe and emoji on row 1's
-            // columns (`bottomRowLeadColumn`), space up to return's column (on the Duo, Apple's
-            // dictation key sits just before return: Hex has none, so space runs on) and a Hex
-            // key right of space one pitch before return.
+        if shiftAndDeleteOnBottomRow {
+            let onPage = Set(rows.joined().map(KeyKind.character))
+            for key in duoBottomRow(
+                layer: layer, field: layoutField, showsGlobe: showsGlobe, showsEmoji: showsEmoji,
+                hexPlacement: placement, lettersLabel: language.lettersKeyLabel, onPage: onPage,
+                left: left, right: right, pitch: referenceW + m.gap, gap: m.gap
+            ) {
+                add(key.kind, row: 3, x: key.x, w: key.width, label: key.label)
+            }
+        } else if layoutField == .text, let returnColumn = m.bottomRowReturnColumn {
+            // Turned: the page key, the globe and emoji on row 1's columns, space up to return's
+            // column and a Hex key right of space one pitch before return.
             let pitch = referenceW + m.gap
             let returnStart = left + returnColumn * pitch
             let kColumn = returnStart - pitch
-            let leadColumn = m.bottomRowLeadColumn ?? 1
             var lead: [(KeyKind, String)] = field.isNumberPad ? [] : [(leading[0].0, leading[0].2)]
             if showsGlobe { lead.append((.globe, "globe")) }
             if showsEmoji, !field.isNumberPad { lead.append((.emoji, "emoji")) }
             if placement == .leftOfSpace { lead.append((.hex, "hex")) }
             for (i, (kind, label)) in lead.enumerated() {
-                // The first key takes the columns before the rest (one and a half on the Duo
-                // folded, where 123 runs to a gap before z); the globe and emoji one each.
-                let column = i == 0 ? 0 : leadColumn + CGFloat(i - 1)
-                let w = i == 0 && leadColumn != 1 ? leadColumn * pitch - m.gap : referenceW
-                add(kind, row: 3, x: left + column * pitch, w: w, label: label)
+                add(kind, row: 3, x: left + CGFloat(i) * pitch, w: referenceW, label: label)
             }
-            let spaceStart = lead.isEmpty ? left : left + (leadColumn + CGFloat(lead.count - 1)) * pitch
+            let spaceStart = left + CGFloat(lead.count) * pitch
             var spaceEnd = returnStart - m.gap
             if placement == .rightOfSpace {
                 add(.hex, row: 3, x: kColumn, w: returnStart - m.gap - kColumn, label: "hex")
@@ -1124,7 +1134,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             add(.space, row: 3, x: spaceStart, w: max(lw, spaceEnd - spaceStart), label: "space")
             add(.returnKey, row: 3, x: returnStart, w: right - returnStart, label: "return")
         } else if layoutField == .text || layoutField == .webSearch && m.bottomRowReturnColumn == nil,
-                  m.keyHeight >= 40 || m.pad == .floating || joinedUnfoldedWide {
+                  m.keyHeight >= 40 || m.pad == .floating {
             // Apple's portrait bottom row stands on row 3's letter columns: 123 (and emoji, or
             // the globe on a Home-button iPhone) share the width from the edge to z's right edge,
             // the space bar runs from x to n, and return from m to the edge. With no emoji key
