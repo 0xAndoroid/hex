@@ -704,7 +704,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 layer: layer,
                 field: rowsField,
                 showsGlobe: showsGlobe,
-                showsEmoji: showsEmoji,
                 inset: self.horizontalInset,
                 language: language,
                 letters: letters,
@@ -1248,15 +1247,15 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
 }
 
 /// Where a split keyboard's halves end. Apple's split keyboard on the Duo unfolded upright
-/// (iOS 27.2 simulator, 801 pt keyboard): 46.3 pt keycaps on a 57 pt pitch, shift and delete
-/// 63.3 pt, 123 66.7 pt, globe and emoji 40.7 pt, return 66 pt; each half starts at the
-/// keyboard's side, the middle (about 220 pt) holds no key, and its predictions sit over the
-/// right half.
+/// (iOS 27.2 simulator, 801 pt keyboard): 46.3 pt keycaps on a 57 pt pitch, 123 66.7 pt, globe
+/// and emoji 40.7 pt, return 66 pt; each half starts at the keyboard's side, the middle (about
+/// 220 pt) holds no key, and its predictions sit over the right half. Hex keeps those sizes but
+/// not Apple's rows: its halves are a grid, with shift and delete on row 4 one key wide
+/// (`KeyboardLayout.buildSplitKeys`).
 nonisolated struct SplitGeometry: Equatable, Sendable {
     static let keyWidth: CGFloat = 46.3
     static let gap: CGFloat = 10.7
     static var pitch: CGFloat { keyWidth + gap }
-    static let modifierWidth: CGFloat = 63.3
     static let layerSwitchWidth: CGFloat = 66.7
     static let smallKeyWidth: CGFloat = 40.7
     static let returnWidth: CGFloat = 66
@@ -1271,11 +1270,12 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     /// Touches right of this belong to the right half.
     var middle: CGFloat { (leftEdge + rightEdge) / 2 }
 
-    /// How one row's halves read as one row for the decoders. Rows step inward on both halves by
-    /// different amounts, so each row has its own `shift`: the right half moves left until its
-    /// first key lands on the left half's copy of a key on both halves (QWERTY's G and V), or
-    /// one pitch past the left half's last key where the row shares none (Dvorak's F after Y,
-    /// D after I, B after X). One shift for every row put Dvorak's D on I and Spanish's H on G.
+    /// How one row's halves read as one row for the decoders: the right half moves left by
+    /// `shift`, until its first key lands on the left half's copy of a key on both halves
+    /// (QWERTY's G and V), or one pitch past the left half's last key where the row shares none
+    /// (Dvorak's F after Y). `KeyboardLayout.buildSplitKeys` sets each row in from the sides so
+    /// that every row's `shift` is the same; the rows' inner edges, which the middle between
+    /// the halves maps onto (`joinedForSwipe`), still differ.
     struct Join: Equatable, Sendable {
         /// The left half's last keycap's right edge and the right half's first keycap's left edge.
         let leftEnd: CGFloat
@@ -1287,7 +1287,7 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     }
 
     /// The join of the row whose touch band holds `y`; row 1's elsewhere (the strip, the number
-    /// row, and the space bars, which meet where row 1's halves do).
+    /// row and row 4), whose `shift` is every row's.
     func join(atY y: CGFloat) -> Join {
         joins.first { $0.minY <= y && y < $0.maxY } ?? joins[0]
     }
