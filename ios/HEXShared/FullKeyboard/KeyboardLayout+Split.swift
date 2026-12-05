@@ -2,16 +2,17 @@ import CoreGraphics
 
 /// The split keyboard: each half laid out and tiled with its own touch targets.
 extension KeyboardLayout {
-    /// The split keyboard: each row's halves at the keyboard's sides with Apple's key sizes,
-    /// row 2 in half a key from the side and row 3's letters a key and a half, two space bars,
-    /// and touch targets that tile each half but leave the middle to no key.
+    /// The split keyboard: each half's rows on one grid from the keyboard's side with Apple's
+    /// key sizes, so its columns line up and no row steps inward; shift (or the 123 pages' page
+    /// key) and delete as thumb keys at row 4's inner ends, delete in the one place on every
+    /// layout and page; two space bars; and touch targets that tile each half but leave the
+    /// middle to no key. No emoji key: its room is the left space bar's.
     static func buildSplitKeys(
         width: CGFloat,
         metrics m: KeyboardMetrics,
         layer: KeyboardLayer,
         field: KeyboardFieldKind,
         showsGlobe: Bool,
-        showsEmoji: Bool,
         inset: CGFloat,
         language: KeyboardLanguage,
         letters: KeyboardLetterLayout = .own,
@@ -34,40 +35,32 @@ extension KeyboardLayout {
             let h = row == numberRowIndex ? m.numberRowHeight : m.keyHeight
             drawn.append((kind, row, CGRect(x: x, y: rowY(row), width: w, height: h), label, rightHalf, shifted))
         }
-        func addRow(_ chars: [String], row: Int, leftStart: CGFloat, rightEnd: CGFloat) -> (CGFloat, CGFloat) {
+        /// One row's halves on the grid: the left half from the keyboard's left side, the right
+        /// half up to its right side. Returns the left half's inner edge and the right half's.
+        func addRow(_ chars: [String], row: Int) -> (CGFloat, CGFloat) {
             let (l, r) = G.halves(chars)
             for (i, ch) in l.enumerated() {
-                add(.character(ch), row: row, x: leftStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
+                add(.character(ch), row: row, x: left + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
             }
-            let rStart = rightEnd - CGFloat(r.count) * p + G.gap
+            let rStart = right - CGFloat(r.count) * p + G.gap
             for (i, ch) in r.enumerated() {
                 add(.character(ch), row: row, x: rStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: true, shifted: shiftedSymbols[ch])
             }
-            return (leftStart + CGFloat(l.count) * p - G.gap, rStart)
+            return (left + CGFloat(l.count) * p - G.gap, rStart)
         }
 
         // The number row: 1 to 5 and 6 to 0 over row 1's halves.
         let numberRow = drawsNumberRow(m, layer: layer)
         if numberRow {
-            _ = addRow(numberRowDigits, row: numberRowIndex, leftStart: left, rightEnd: right)
+            _ = addRow(numberRowDigits, row: numberRowIndex)
         }
 
-        // Rows 1 and 2: row 2 sits half a key in from each side.
-        let (leftEdge, rightEdge) = addRow(rows[0], row: 0, leftStart: left, rightEnd: right)
-        let edges1 = addRow(rows[1], row: 1, leftStart: left + p / 2, rightEnd: right - p / 2)
+        let (leftEdge, rightEdge) = addRow(rows[0], row: 0)
+        let edges1 = addRow(rows[1], row: 1)
+        let edges2 = addRow(rows[2], row: 2)
 
-        // Row 3: shift (or the page switch) and delete at the sides, the middle keys a key and a
-        // half in from each side.
-        switch layer {
-        case .letters: add(.shift, row: 2, x: left, w: G.modifierWidth, label: "shift", rightHalf: false)
-        case .numbers: add(.layerSwitch(.symbols), row: 2, x: left, w: G.modifierWidth, label: "#+=", rightHalf: false)
-        case .symbols: add(.layerSwitch(.numbers), row: 2, x: left, w: G.modifierWidth, label: "123", rightHalf: false)
-        }
-        let edges2 = addRow(rows[2], row: 2, leftStart: left + 1.5 * p, rightEnd: right - 1.5 * p)
-        add(.delete, row: 2, x: right - G.modifierWidth, w: G.modifierWidth, label: "delete", rightHalf: true)
-
-        // Row 4: 123/ABC, globe?, emoji? and a space bar on the left; a space bar, the field's
-        // extras, Hex (when it sits in the row) and return on the right.
+        // Row 4, left half: the page key, the globe, a space bar, and shift (on the 123 pages,
+        // their own page key) at the inner end, one key wide under the half's inner column.
         var x = left
         let switchKind: KeyKind = layer == .letters ? .layerSwitch(.numbers) : .layerSwitch(.letters)
         add(switchKind, row: 3, x: x, w: G.layerSwitchWidth, label: layer == .letters ? "123" : language.lettersKeyLabel, rightHalf: false)
@@ -76,24 +69,35 @@ extension KeyboardLayout {
             add(.globe, row: 3, x: x, w: G.smallKeyWidth, label: "globe", rightHalf: false)
             x += G.smallKeyWidth + G.gap
         }
-        if showsEmoji {
-            add(.emoji, row: 3, x: x, w: G.smallKeyWidth, label: "emoji", rightHalf: false)
-            x += G.smallKeyWidth + G.gap
+        let thumbX = leftEdge - G.keyWidth
+        add(.space, row: 3, x: x, w: thumbX - G.gap - x, label: "space", rightHalf: false)
+        switch layer {
+        case .letters: add(.shift, row: 3, x: thumbX, w: G.keyWidth, label: "shift", rightHalf: false)
+        case .numbers: add(.layerSwitch(.symbols), row: 3, x: thumbX, w: G.keyWidth, label: "#+=", rightHalf: false)
+        case .symbols: add(.layerSwitch(.numbers), row: 3, x: thumbX, w: G.keyWidth, label: "123", rightHalf: false)
         }
-        add(.space, row: 3, x: x, w: max(G.keyWidth, leftEdge - x), label: "space", rightHalf: false)
 
-        var trailing = field.keysRightOfSpace(width: G.smallKeyWidth)
+        // Right half: delete at the inner end, a space bar, the field's extras the page doesn't
+        // already have (Dvorak's row 1 has `.`, the 123 page `. / @`), Hex (when it sits in the
+        // row) and return. The space bar keeps at least a key's width; where the keys after it
+        // leave it less (a URL or email field with Hex in the row), they narrow alike.
+        add(.delete, row: 3, x: rightEdge, w: G.keyWidth, label: "delete", rightHalf: true)
+        let onPage = Set(rows.joined().map(KeyKind.character))
+        var trailing = field.keysRightOfSpace(width: G.smallKeyWidth).filter { !onPage.contains($0.0) }
         if !placement.isInStrip {
             trailing.append((.hex, G.smallKeyWidth, "hex"))
         }
         trailing.append((.returnKey, G.returnWidth, "return"))
-        let trailingWidth = trailing.reduce(0) { $0 + $1.1 + G.gap }
-        let spaceRightWidth = max(G.keyWidth, right - rightEdge - trailingWidth)
-        add(.space, row: 3, x: rightEdge, w: spaceRightWidth, label: "space", rightHalf: true)
-        x = rightEdge + spaceRightWidth + G.gap
+        let spaceX = rightEdge + G.keyWidth + G.gap
+        let room = right - spaceX - CGFloat(trailing.count) * G.gap
+        let natural = trailing.reduce(0) { $0 + $1.1 }
+        let scale = min(1, (room - G.keyWidth) / natural)
+        let spaceWidth = room - natural * scale
+        add(.space, row: 3, x: spaceX, w: spaceWidth, label: "space", rightHalf: true)
+        x = spaceX + spaceWidth + G.gap
         for (kind, w, label) in trailing {
-            add(kind, row: 3, x: x, w: w, label: label, rightHalf: true)
-            x += w + G.gap
+            add(kind, row: 3, x: x, w: w * scale, label: label, rightHalf: true)
+            x += w * scale + G.gap
         }
 
         // Settings › Labs › Comma and period keys: a comma just left of the left half's
@@ -142,4 +146,3 @@ extension KeyboardLayout {
         return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, joins: joins))
     }
 }
-

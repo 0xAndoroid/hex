@@ -644,11 +644,11 @@ Display Zoom iPhone or a floating iPad, where that would leave 17.5 pt, the row'
 shift and delete included). `'` `,` `.` `;` type
 `"` `<` `>` `:` with a shift you press or caps lock (auto-capitalization leaves the comma).
 The rows are the same in every field (a URL, email or web search field adds its own `.` to the
-bottom row), and Labs › Comma and period keys adds no second pair beside the space bar. Split on
-the Duo it is five and five, `' , . P Y | F G C R L`, `A O E U I | D H T N S`,
-`; Q J K X | B M W V Z`, on the split rows' pitch and offsets, with no key on both halves, so
-the decoders join each row with its right half's first key one pitch after its left half's
-last (`SplitGeometry.Join`): F after Y, D after I, B after X. A docked iPad shows Dvorak's
+bottom row; split, where row 1 has it, it doesn't), and Labs › Comma and period keys adds no
+second pair beside the space bar. Split on the Duo it is five and five on the split keyboard's
+grid, `' , . P Y | F G C R L`, `A O E U I | D H T N S`, `; Q J K X | B M W V Z`, with no key
+on both halves, so the decoders join each row with its right half's first key one pitch after
+its left half's last (`SplitGeometry.Join`): F after Y, D after I, B after X. A docked iPad shows Dvorak's
 letters only, without its punctuation keys; the iPad's `,` and `.` pair keys join only a
 row 3 of seven or six letters (`KeyboardPadRows.padPairs`), so Dvorak's nine get none. Kept per
 language in the App Group
@@ -1014,22 +1014,36 @@ Hex showed as a panel of another colour inside iOS's panel, with a seam under iO
 ## Split keyboard (iPhone Duo)
 
 Unfolded and held upright (the inner screen wider than
-tall), the full keyboard splits as Apple's does there (`SplitGeometry`): each half at
-the keyboard's side with Apple's 46.3 pt keys on a 57 pt pitch, row 2 half a key in
-and row 3's letters a key and a half, an odd row's middle key on both halves (G and V
-in English), a space bar on each half, and nothing in the middle, where a tap types
-nothing. The strip sits over the right half, where Apple's predictions are. The Full
+tall), the full keyboard splits as Apple's does there (`SplitGeometry`), each half at
+the keyboard's side with Apple's 46.3 pt keys on a 57 pt pitch, an odd row's middle key on
+both halves (G and V in English), a space bar on each half, and nothing in the middle, where
+a tap types nothing. Unlike Apple's, the halves are a grid (owner, Dec 5 2026, on build 2796:
+"it's still staggered. And backspace at the bottom is tough because of the shift key
+squishing"): every row starts at the keyboard's side, so the columns line up, and shift and
+delete leave row 3 for row 4 as thumb keys one key wide, shift (on the 123 pages, `#+=` or
+`123`) at the left half's inner end and delete at the right half's, the one place delete is
+on every layout and page there. Row 4 is 123, the globe, a space bar and shift on the left,
+and delete, a space bar, the field's extras, the Hex key when it sits in the row, and return
+on the right. The split has no emoji key, so the left space bar keeps most of its room
+(88.5 pt with the globe, against 94.1 pt beside the emoji key before; the globe's
+list still reaches Apple's Emoji keyboard, if it is added; Hex's own emoji panel opens only
+from the other postures, and emoji suggestions still show in the strip). A field's extras
+the page already has (Dvorak's `.`, and `. / @` on the 123 page) aren't repeated, and the right
+space bar keeps at least a key's width: where the keys after it would leave it less (a URL or
+email field with the Hex key in the row), they narrow alike. Delete's word slide works as on
+the other postures: from delete, each key width left, into the middle, deletes a word.
+The strip sits over the right half, where Apple's predictions are. The Full
 Access hint runs across the empty band over the other half, so both of its lines read
 whole, and a live dictation's recording bar and words keep a centred column no wider
 than 600 pt (`KeyboardLayout.liveColumn`), ✕ and ✓ at its end. Every layout splits by
-the same rule (measured against Apple's English split only; AZERTY, QWERTZ, Russian
-and the rest follow the rule unchecked), and every page (123, #+=). Spatial autocorrect
+the same rule (Apple's key sizes are measured on its English split only; AZERTY, QWERTZ,
+Russian and the rest follow the rule unchecked against Apple's), and every page (123, #+=). Spatial autocorrect
 reads taps, and swipe typing reads strokes, as on the unsplit keyboard
-(`KeyboardLayout.unsplit`, `joinedForSwipe`), so either G is one key. Rows step inward on
-both halves by different amounts, so each row moves its right half left by its own distance
-(`SplitGeometry.Join`): onto the left copy of a key on both halves (QWERTY's G and V), or one
-pitch past the left half's last key where the row shares none. One distance for every row put
-Dvorak's D on I and, in Spanish's and the French keyboards' own layouts, H on G. Apple's split follows its own Split Keyboard preference, which a keyboard extension
+(`KeyboardLayout.unsplit`, `joinedForSwipe`), so either G is one key. Rows differ in where
+their halves end and whether they share a key, so each row moves its right half left by its
+own distance (`SplitGeometry.Join`): onto the left copy of a key on both halves (QWERTY's G
+and V), or one pitch past the left half's last key where the row shares none. Apple's split
+follows its own Split Keyboard preference, which a keyboard extension
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›
 Join the keyboard when unfolded (off by default, `experiments.joinKeyboardWhenUnfolded`,
@@ -1322,7 +1336,7 @@ Hex's panel or search (Apple's emoji keyboard stays a globe press away); the sug
 need neither. The dictation bar has no strip, so Settings shows only Emoji key while the
 full keyboard is off. An emoji key
 right of 123 (after the globe) in text and web search fields, not web address, email or
-ASCII-only ones. It opens a panel in place of the strip and the keys: a row of
+ASCII-only ones, and not on the Duo's split keyboard (Split keyboard). It opens a panel in place of the strip and the keys: a row of
 emoji for the text before the cursor, then a grid that scrolls sideways through
 Frequently used (eight columns: your emoji, then common ones) and the eight
 categories, at the system emoji keyboard's 46 pt pitch, with ABC, the categories and
