@@ -1210,12 +1210,13 @@ final class KeyboardLayoutTests: XCTestCase {
                                     let x = unsplitX(key.frame)
                                     XCTAssertTrue(x.upperBound <= bar.minX + 0.001 || x.lowerBound >= bar.maxX - 0.001, "\(label): \(key.label) under the bar")
                                 }
-                                // The bars meet across the middle: between them, in the unsplit keyboard,
-                                // only the middle the halves leave (a column more where row 1's halves are
-                                // six keys).
+                                // Row 4's halves are five columns whatever the letters, and the decoders move
+                                // the right half by what the letter rows need, so in the unsplit keyboard the
+                                // right bar starts a gap after the left one ends where the longest row is ten
+                                // keys, a column further per key more, and a column back for Greek's nine.
+                                let longest = (0..<3).map { row in Set(layout.keys.filter { $0.row == row && $0.character != nil }.map(\.label)).count }.max() ?? 0
                                 let middle = unsplitX(bars[1].frame).lowerBound - unsplitX(bars[0].frame).upperBound
-                                XCTAssertGreaterThanOrEqual(middle, SplitGeometry.gap - 0.001, label)
-                                XCTAssertLessThan(middle, 3 * SplitGeometry.pitch, label)
+                                XCTAssertEqual(middle, CGFloat(longest - 10) * SplitGeometry.pitch + SplitGeometry.gap, accuracy: 0.001, label)
                                 XCTAssertLessThan(bars[0].frame.maxX, split.middle, label)
                             }
                         }
