@@ -3,9 +3,10 @@ import CoreGraphics
 /// The split keyboard: each half laid out and tiled with its own touch targets.
 extension KeyboardLayout {
     /// The split keyboard: the unsplit keyboard's rows cut down the middle, each half pushed to
-    /// the keyboard's side with Apple's key sizes; shift (or the 123 pages' page key) and delete
-    /// as thumb keys at row 4's inner ends, delete in the one place on every layout and page;
-    /// two space bars; and touch targets that tile each half but leave the middle to no key. No
+    /// the keyboard's side with Apple's key sizes; two space bars at row 4's inner ends, shift
+    /// (or the 123 pages' page key) left of the left one and delete right of the right one, as
+    /// on the Duo's joined keyboards (`duoBottomRow`), delete in the one place on every layout,
+    /// page and field; and touch targets that tile each half but leave the middle to no key. No
     /// emoji key: its room is the left space bar's.
     static func buildSplitKeys(
         width: CGFloat,
@@ -72,12 +73,14 @@ extension KeyboardLayout {
 
         // Row 4's halves are five columns wide whatever rows 1 to 3 hold (the six-key halves of
         // German's, the Nordic, Russian and Ukrainian layouts reach a column further in), so its
-        // thumb keys keep one place on every layout: each under its half's fifth column from the side.
-        let thumbLeftEnd = left + 5 * p - G.gap
-        let thumbRightStart = right - 5 * p + G.gap
+        // space bars meet the middle at the same place on every layout: under each half's fifth
+        // column from the side.
+        let innerLeftEnd = left + 5 * p - G.gap
+        let innerRightStart = right - 5 * p + G.gap
 
-        // Row 4, left half: the page key, the globe, a space bar, and shift (on the 123 pages,
-        // their own page key) at the inner end, one key wide.
+        // Row 4, left half: the page key, the globe, shift (on the 123 pages, their own page
+        // key), one key wide, and a space bar to the inner end. Shift follows the globe, which a
+        // phone shows always or never, and stays put across languages, layouts, pages and fields.
         var x = left
         let switchKind: KeyKind = layer == .letters ? .layerSwitch(.numbers) : .layerSwitch(.letters)
         add(switchKind, row: 3, x: x, w: G.layerSwitchWidth, label: layer == .letters ? "123" : language.lettersKeyLabel, rightHalf: false)
@@ -86,36 +89,37 @@ extension KeyboardLayout {
             add(.globe, row: 3, x: x, w: G.smallKeyWidth, label: "globe", rightHalf: false)
             x += G.smallKeyWidth + G.gap
         }
-        let thumbX = thumbLeftEnd - G.keyWidth
-        add(.space, row: 3, x: x, w: thumbX - G.gap - x, label: "space", rightHalf: false)
         switch layer {
-        case .letters: add(.shift, row: 3, x: thumbX, w: G.keyWidth, label: "shift", rightHalf: false)
-        case .numbers: add(.layerSwitch(.symbols), row: 3, x: thumbX, w: G.keyWidth, label: "#+=", rightHalf: false)
-        case .symbols: add(.layerSwitch(.numbers), row: 3, x: thumbX, w: G.keyWidth, label: "123", rightHalf: false)
+        case .letters: add(.shift, row: 3, x: x, w: G.keyWidth, label: "shift", rightHalf: false)
+        case .numbers: add(.layerSwitch(.symbols), row: 3, x: x, w: G.keyWidth, label: "#+=", rightHalf: false)
+        case .symbols: add(.layerSwitch(.numbers), row: 3, x: x, w: G.keyWidth, label: "123", rightHalf: false)
         }
+        x += G.keyWidth + G.gap
+        add(.space, row: 3, x: x, w: innerLeftEnd - x, label: "space", rightHalf: false)
 
-        // Right half: delete at the inner end, a space bar, the field's extras the page doesn't
-        // already have (Dvorak's row 1 has `.`, the 123 page `. / @`), Hex (when it sits in the
-        // row) and return. The space bar keeps at least a key's width; where the keys after it
-        // leave it less (a URL or email field with Hex in the row), they narrow alike.
-        add(.delete, row: 3, x: thumbRightStart, w: G.keyWidth, label: "delete", rightHalf: true)
+        // Right half: a space bar from the inner end, the field's extras the page doesn't already
+        // have (Dvorak's row 1 has `.`, the 123 page `. / @`), Hex (when it sits in the row),
+        // delete, one key wide, and return in the corner, as the joined keyboards order them.
+        // Delete and return keep their places; the space bar keeps at least a key's width, and
+        // where the extras and Hex would leave it less (a URL or email field), they narrow alike.
+        let deleteX = right - G.returnWidth - G.gap - G.keyWidth
         let onPage = Set(rows.joined().map(KeyKind.character))
-        var trailing = field.keysRightOfSpace(width: G.smallKeyWidth).filter { !onPage.contains($0.0) }
+        var between = field.keysRightOfSpace(width: G.smallKeyWidth).filter { !onPage.contains($0.0) }
         if !placement.isInStrip {
-            trailing.append((.hex, G.smallKeyWidth, "hex"))
+            between.append((.hex, G.smallKeyWidth, "hex"))
         }
-        trailing.append((.returnKey, G.returnWidth, "return"))
-        let spaceX = thumbRightStart + G.keyWidth + G.gap
-        let room = right - spaceX - CGFloat(trailing.count) * G.gap
-        let natural = trailing.reduce(0) { $0 + $1.1 }
-        let scale = min(1, (room - G.keyWidth) / natural)
+        let room = deleteX - innerRightStart - CGFloat(between.count + 1) * G.gap
+        let natural = between.reduce(0) { $0 + $1.1 }
+        let scale = natural > 0 ? min(1, (room - G.keyWidth) / natural) : 1
         let spaceWidth = room - natural * scale
-        add(.space, row: 3, x: spaceX, w: spaceWidth, label: "space", rightHalf: true)
-        x = spaceX + spaceWidth + G.gap
-        for (kind, w, label) in trailing {
+        add(.space, row: 3, x: innerRightStart, w: spaceWidth, label: "space", rightHalf: true)
+        x = innerRightStart + spaceWidth + G.gap
+        for (kind, w, label) in between {
             add(kind, row: 3, x: x, w: w * scale, label: label, rightHalf: true)
             x += w * scale + G.gap
         }
+        add(.delete, row: 3, x: deleteX, w: G.keyWidth, label: "delete", rightHalf: true)
+        add(.returnKey, row: 3, x: right - G.returnWidth, w: G.returnWidth, label: "return", rightHalf: true)
 
         // Settings › Labs › Comma and period keys: a comma just left of the left half's
         // space bar and a period just right of the right half's, taking their width from the
