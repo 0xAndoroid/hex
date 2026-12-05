@@ -326,15 +326,16 @@ final class KeyboardLayoutTests: XCTestCase {
                 }
             }
             XCTAssertEqual(area.maxY, layout.totalHeight, accuracy: 0.001)
-            XCTAssertLessThan(layout.unsplitX(split.rightEdge), split.middle)
+            XCTAssertLessThan(layout.unsplit(CGPoint(x: split.rightEdge, y: split.joins[0].minY)).x, split.middle, describe(layout))
         }
         let english = KeyboardLayout(width: 801, posture: .unfoldedWide, windowInset: 75)
         let gs = english.keys.filter { $0.label == "g" }
         XCTAssertEqual(gs.count, 2)
-        XCTAssertEqual(english.unsplitX(gs[0].frame.midX), english.unsplitX(gs[1].frame.midX), accuracy: 0.5)
+        let unsplitGs = gs.map { english.unsplit(CGPoint(x: $0.frame.midX, y: $0.frame.midY)).x }
+        XCTAssertEqual(unsplitGs[0], unsplitGs[1], accuracy: 0.5)
         let keys = TypingDecoder.Keys(layout: english)!
         let g = keys.centres["g"]!
-        XCTAssertEqual(g.x, english.unsplitX(gs[0].frame.midX), accuracy: 0.5)
+        XCTAssertEqual(g.x, unsplitGs[0], accuracy: 0.5)
     }
 
     func testSplitHalvesFollowEachLayout() {
@@ -526,7 +527,7 @@ final class KeyboardLayoutTests: XCTestCase {
             for key in layout.keys {
                 XCTAssertTrue(key.hitFrame.insetBy(dx: -0.001, dy: -0.001).contains(key.frame), "\(describe(layout)) \(key.label)")
                 XCTAssertTrue(bounds.contains(key.frame), "\(describe(layout)) \(key.label)")
-                XCTAssertGreaterThan(key.frame.width, 20, "\(describe(layout)) \(key.label)")
+                XCTAssertGreaterThan(key.frame.width, KeyboardLayout.narrowestKey, "\(describe(layout)) \(key.label)")
             }
             for (i, a) in layout.keys.enumerated() {
                 for b in layout.keys[(i + 1)...] {
@@ -931,189 +932,7 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(held("e", .french, .qwertz), held("e", .french, .azerty), "French's letters all have keys")
     }
 
-    /// Apple's iPhone Dvorak (iOS 27.0 simulator, 402 pt): row 1 is seven letters and delete
-    /// (a pitch and a half wide) at the right, row 2 ten letters from the left edge, row 3 shift
-    /// and nine letters edge to edge, on a 38.3 pt pitch; the bottom row is unchanged.
-    func testDvorakMatchesApples() throws {
-        let layout = KeyboardLayout(width: 402, language: .english, letters: .dvorak)
-        let qwerty = KeyboardLayout(width: 402, language: .english)
-        XCTAssertEqual(letters(layout, row: 0).joined(), "pyfgcrl")
-        XCTAssertEqual(letters(layout, row: 1).joined(), "aoeuidhtns")
-        XCTAssertEqual(letters(layout, row: 2).joined(), "qjkxbmwvz")
-        let delete = try XCTUnwrap(layout.key(.delete))
-        let shift = try XCTUnwrap(layout.key(.shift))
-        XCTAssertEqual(delete.row, 0)
-        XCTAssertEqual(shift.row, 2)
-        let m = layout.metrics
-        let a = try XCTUnwrap(layout.key(.character("a"))).frame
-        let o = try XCTUnwrap(layout.key(.character("o"))).frame
-        let p = try XCTUnwrap(layout.key(.character("p"))).frame
-        let l = try XCTUnwrap(layout.key(.character("l"))).frame
-        let q = try XCTUnwrap(layout.key(.character("q"))).frame
-        let z = try XCTUnwrap(layout.key(.character("z"))).frame
-        let pitch = o.minX - a.minX
-        XCTAssertEqual(pitch, 38.3, accuracy: 0.3)
-        XCTAssertEqual(a.minX, m.side, accuracy: 0.01)
-        XCTAssertEqual(z.maxX, 402 - m.side, accuracy: 0.01)
-        XCTAssertEqual(delete.frame.maxX, 402 - m.side, accuracy: 0.01)
-        XCTAssertEqual(delete.frame.minX - l.maxX, m.gap, accuracy: 0.01)
-        XCTAssertEqual(delete.frame.width, 1.5 * pitch - m.gap, accuracy: 0.01)
-        XCTAssertEqual(p.minX, 77, accuracy: 2, "P where Apple's starts")
-        XCTAssertEqual(q.minX, shift.frame.maxX + m.gap, accuracy: 0.01)
-        XCTAssertEqual(layout.characterWidth, a.width, accuracy: 0.01)
-        XCTAssertEqual(layout.keys.filter { $0.row == 3 }.map(\.frame), qwerty.keys.filter { $0.row == 3 }.map(\.frame))
-        XCTAssertEqual(layout.hitTest(CGPoint(x: 10, y: p.midY))?.kind, .character("p"), "the space left of P is P's")
-    }
-
-    /// Settings › Labs › Dvorak punctuation keys changes only English's Dvorak letters
-    /// page: every other arrangement, and every page but the letters, builds the same keys with
-    /// it on as with it off, and knows the row isn't there.
-    func testDvorakPunctuationOffLeavesEveryLayoutAlone() {
-        for width in portraitWidths {
-            for layer in layers {
-                for field in fields {
-                    for letters in [KeyboardLetterLayout.qwerty, .dvorak] {
-                        for globe in [false, true] {
-                            let label = "\(width) \(layer) \(field) \(letters) globe \(globe)"
-                            let off = KeyboardLayout(
-                                width: width, layer: layer, field: field, showsGlobe: globe,
-                                language: .english, letters: letters
-                            )
-                            let on = KeyboardLayout(
-                                width: width, layer: layer, field: field, showsGlobe: globe,
-                                language: .english, letters: letters, dvorakPunctuation: true
-                            )
-                            XCTAssertEqual(
-                                on.hasDvorakPunctuationRow,
-                                layer == .letters && letters == .dvorak && field == .text,
-                                label
-                            )
-                            if layer == .letters, letters == .dvorak {
-                                XCTAssertNotEqual(on.keys, off.keys, label)
-                            } else {
-                                XCTAssertEqual(on.keys, off.keys, label)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // The experiment touches English's Dvorak letters only, and never a docked iPad.
-        let qwerty = KeyboardLayout(width: 402, language: .english)
-        XCTAssertEqual(KeyboardLayout(width: 402, language: .english, dvorakPunctuation: true), qwerty, "the flag means nothing on QWERTY")
-        for pad in [KeyboardPadPlacement.docked(.mini), .docked(.medium), .docked(.large), .floating] {
-            for orientation in [KeyboardOrientation.portrait, .landscape] {
-                let off = KeyboardLayout(width: 402, orientation: orientation, language: .english, letters: .dvorak, pad: pad)
-                let on = KeyboardLayout(width: 402, orientation: orientation, language: .english, letters: .dvorak, pad: pad, dvorakPunctuation: true)
-                if pad == .floating {
-                    XCTAssertNotEqual(on.keys, off.keys, "a floating iPad draws the iPhone's rows, so it takes them")
-                } else {
-                    XCTAssertEqual(on.keys, off.keys, "docked, Apple's own rows")
-                    XCTAssertFalse(on.dvorakPunctuation)
-                }
-            }
-        }
-    }
-
-    /// Settings › Labs › Dvorak punctuation keys, on: comma and period come before P on
-    /// row 1, which starts at the left margin on a pitch no wider than row 3's, and delete keeps
-    /// its keycap and place; rows 2 and 3 and the bottom row's other keys don't move.
-    func testDvorakPunctuationPutsCommaAndPeriodBeforeP() throws {
-        let cases: [(CGFloat, KeyboardOrientation, KeyboardPosture, CGFloat)] = [
-            (320, .portrait, .phone, 0), (375, .portrait, .phone, 0), (402, .portrait, .phone, 0),
-            (440, .portrait, .phone, 0), (667, .landscape, .phone, 0), (874, .landscape, .phone, 0),
-            (956, .landscape, .phone, 60), (452, .portrait, .cover, 7), (655, .portrait, .unfoldedTall, 7),
-        ]
-        for (width, orientation, posture, inset) in cases {
-            let off = KeyboardLayout(
-                width: width, orientation: orientation, language: .english, letters: .dvorak,
-                posture: posture, windowInset: inset
-            )
-            let on = KeyboardLayout(
-                width: width, orientation: orientation, language: .english, letters: .dvorak,
-                posture: posture, windowInset: inset, dvorakPunctuation: true
-            )
-            let label = "\(width)pt \(orientation) \(posture)"
-            XCTAssertEqual(letters(on, row: 0).joined(), ",.pyfgcrl", label)
-            for letterRow in 1...2 {
-                XCTAssertEqual(
-                    on.keys.filter { $0.row == letterRow && $0.character != nil }.map(\.frame),
-                    off.keys.filter { $0.row == letterRow && $0.character != nil }.map(\.frame),
-                    "\(label): row \(letterRow + 1) stays put"
-                )
-            }
-            XCTAssertEqual(on.key(.delete)?.frame, off.key(.delete)?.frame, "\(label): delete keeps its keycap")
-            XCTAssertEqual(on.key(.shift)?.frame, off.key(.shift)?.frame, label)
-            let row = on.keys.filter { $0.row == 0 && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
-            let comma = try XCTUnwrap(row.first)
-            XCTAssertEqual(comma.kind, .character(","), label)
-            XCTAssertEqual(comma.shifted, "<", label)
-            XCTAssertEqual(try XCTUnwrap(on.key(.character("."))).shifted, ">", label)
-            XCTAssertEqual(
-                comma.frame.minX, on.horizontalInset + on.metrics.side, accuracy: 0.01,
-                "\(label): the row starts at the left margin"
-            )
-            let delete = try XCTUnwrap(on.key(.delete))
-            XCTAssertEqual(try XCTUnwrap(row.last).frame.maxX, delete.frame.minX - on.metrics.gap, accuracy: 0.01, "\(label): the row ends where it did")
-            let p = try XCTUnwrap(on.key(.character("p"))).frame
-            let y = try XCTUnwrap(on.key(.character("y"))).frame
-            let a = try XCTUnwrap(on.key(.character("a"))).frame
-            let o = try XCTUnwrap(on.key(.character("o"))).frame
-            XCTAssertLessThanOrEqual(y.minX - p.minX, o.minX - a.minX + 0.001, "\(label): no wider than row 3's pitch")
-            let space = try XCTUnwrap(on.key(.space)).frame
-            XCTAssertEqual(space.maxX, try XCTUnwrap(off.key(.space)).frame.maxX, accuracy: 0.01, "\(label): space ends where it did")
-            for key in off.keys where key.row == 3 && key.kind != .space {
-                XCTAssertEqual(on.keys.first { $0.kind == key.kind }?.frame, key.frame, "\(label) \(key.label)")
-            }
-        }
-    }
-
-    /// Settings › Labs › Dvorak punctuation keys, on the Duo's split keyboard: comma and
-    /// period go before P on the left half, whose pitch narrows to keep its right edge, the
-    /// right half stays exactly where it was, and the semicolon takes its width from the left
-    /// space bar, which keeps ending where it did.
-    func testDvorakPunctuationOnTheSplitDuo() throws {
-        let off = KeyboardLayout(
-            width: 801, language: .english, letters: .dvorak,
-            posture: .unfoldedWide, windowInset: 75
-        )
-        let on = KeyboardLayout(
-            width: 801, language: .english, letters: .dvorak,
-            posture: .unfoldedWide, windowInset: 75, dvorakPunctuation: true
-        )
-        XCTAssertTrue(on.isSplit)
-        XCTAssertEqual(on.split, off.split, "the halves keep their edges")
-        func half(_ layout: KeyboardLayout, _ row: Int, right: Bool) -> String {
-            layout.keys.filter { $0.row == row && ($0.frame.midX > layout.split!.middle) == right }
-                .sorted { $0.frame.minX < $1.frame.minX }.compactMap(\.character).joined()
-        }
-        XCTAssertEqual(half(off, 0, right: false), "pyfg")
-        XCTAssertEqual(half(on, 0, right: false), ",.pyfg", "its own keys, g shared as before")
-        XCTAssertEqual(half(on, 0, right: true), "gcrl", "the right half doesn't move")
-        XCTAssertEqual(half(on, 0, right: true), half(off, 0, right: true))
-        XCTAssertEqual(half(on, 1, right: false), half(off, 1, right: false))
-        XCTAssertEqual(half(on, 2, right: true), half(off, 2, right: true))
-        let leftRow = on.keys.filter { $0.row == 0 && $0.frame.midX < on.split!.middle }.sorted { $0.frame.minX < $1.frame.minX }
-        XCTAssertEqual(
-            try XCTUnwrap(leftRow.first).frame.minX, on.horizontalInset + on.metrics.side,
-            accuracy: 0.01, "at the left margin"
-        )
-        XCTAssertEqual(try XCTUnwrap(leftRow.last).frame.maxX, try XCTUnwrap(off.split).leftEdge, accuracy: 0.01, "the half's right edge")
-        let leftSpace = try XCTUnwrap(on.keys.first { $0.row == 3 && $0.kind == .space && $0.frame.midX < on.split!.middle })
-        let offLeftSpace = try XCTUnwrap(off.keys.first { $0.row == 3 && $0.kind == .space })
-        let semicolon = try XCTUnwrap(on.key(.character(";")))
-        XCTAssertEqual(semicolon.frame.maxX + SplitGeometry.gap, leftSpace.frame.minX, accuracy: 0.01, "just left of space")
-        XCTAssertEqual(semicolon.frame.width, SplitGeometry.keyWidth, accuracy: 0.01, "a split letter wide")
-        XCTAssertEqual(leftSpace.frame.maxX, offLeftSpace.frame.maxX, accuracy: 0.01, "space still ends where it did")
-        XCTAssertEqual(semicolon.shifted, ":")
-    }
-
-    /// The semicolon reaches every bottom row the experiment builds: iPhone portrait and turned,
-    /// the Duo folded, unfolded, joined and split, a floating iPad and every field. It sits just
-    /// left of the space bar, taking its width from it, only where the bar holds a letter-wide
-    /// key and a space besides; and every key is its own kind, inside the keyboard, and its
-    /// midpoint hits itself.
-    func testDvorakPunctuationFitsTheSemicolonIntoEveryBottomRow() throws {
+    func testDvorakIsTheStandardLayout() throws {
         let shapes: [(CGFloat, KeyboardOrientation, KeyboardPosture, CGFloat, KeyboardPhoneSize, KeyboardPadPlacement?, Bool)] = [
             (320, .portrait, .phone, 0, .regular, nil, false),
             (375, .portrait, .phone, 0, .homeButton, nil, false),
@@ -1124,94 +943,147 @@ final class KeyboardLayoutTests: XCTestCase {
             (956, .landscape, .phone, 60, .regular, nil, false),
             (452, .portrait, .cover, 7, .regular, nil, false),
             (655, .portrait, .unfoldedTall, 7, .regular, nil, false),
-            (801, .portrait, .unfoldedWide, 75, .regular, nil, false),
             (801, .portrait, .unfoldedWide, 75, .regular, nil, true),
             (320, .portrait, .phone, 0, .regular, .floating, false),
         ]
-        var cases: [(KeyboardLayout, KeyboardLayout)] = []
         for (width, orientation, posture, inset, phoneSize, pad, joins) in shapes {
             for field in fields {
                 for (globe, emoji) in [(false, false), (true, true)] {
-                    func layout(_ punctuation: Bool) -> KeyboardLayout {
+                    func layout(_ letters: KeyboardLetterLayout) -> KeyboardLayout {
                         KeyboardLayout(
                             width: width, orientation: orientation, field: field, showsGlobe: globe,
-                            showsEmoji: emoji, language: .english, letters: .dvorak, posture: posture,
-                            windowInset: inset, phoneSize: phoneSize, pad: pad,
-                            joinsUnfoldedKeyboard: joins, dvorakPunctuation: punctuation
+                            showsEmoji: emoji, language: .english, letters: letters, posture: posture,
+                            windowInset: inset, phoneSize: phoneSize, pad: pad, joinsUnfoldedKeyboard: joins
                         )
                     }
-                    cases.append((layout(false), layout(true)))
+                    let dvorak = layout(.dvorak), qwerty = layout(.qwerty)
+                    let label = describe(dvorak) + " emoji=\(emoji) joins=\(joins)"
+                    XCTAssertFalse(dvorak.isSplit, label)
+                    XCTAssertEqual(letters(dvorak, row: 0).joined(), "',.pyfgcrl", label)
+                    XCTAssertEqual(letters(dvorak, row: 1).joined(), "aoeuidhtns", label)
+                    XCTAssertEqual(letters(dvorak, row: 2).joined(), ";qjkxbmwvz", label)
+                    let columns = qwerty.keys.filter { $0.row == 0 && $0.character != nil }.map { $0.frame.minX...$0.frame.maxX }
+                    for row in 0...1 {
+                        let keys = dvorak.keys.filter { $0.row == row && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
+                        XCTAssertEqual(keys.map { $0.frame.minX...$0.frame.maxX }, columns, "\(label): row \(row + 1) on QWERTY's row-1 columns")
+                    }
+                    XCTAssertEqual(dvorak.key(.delete)?.row, 2, label)
+                    let shift = try XCTUnwrap(dvorak.key(.shift)).frame, delete = try XCTUnwrap(dvorak.key(.delete)).frame
+                    let row3 = dvorak.keys.filter { $0.row == 2 && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
+                    let gap = dvorak.metrics.gap
+                    let qwertyShift = try XCTUnwrap(qwerty.key(.shift)).frame, qwertyDelete = try XCTUnwrap(qwerty.key(.delete)).frame
+                    if width == 320 {
+                        XCTAssertEqual(shift.minX, qwertyShift.minX, accuracy: 0.001, label)
+                        XCTAssertEqual(delete.maxX, qwertyDelete.maxX, accuracy: 0.001, label)
+                        XCTAssertEqual(shift.width, try XCTUnwrap(row3.first).frame.width, accuracy: 0.001, label)
+                        XCTAssertEqual(delete.width, shift.width, accuracy: 0.001, label)
+                    } else {
+                        XCTAssertEqual(shift, qwertyShift, "\(label): shift where QWERTY's is")
+                        XCTAssertEqual(delete, qwertyDelete, "\(label): delete where QWERTY's is")
+                    }
+                    XCTAssertEqual(try XCTUnwrap(row3.first).frame.minX, shift.maxX + gap, accuracy: 0.001, label)
+                    XCTAssertEqual(try XCTUnwrap(row3.last).frame.maxX, delete.minX - gap, accuracy: 0.001, label)
+                    for (a, b) in zip(row3, row3.dropFirst()) {
+                        XCTAssertEqual(b.frame.minX - a.frame.maxX, gap, accuracy: 0.001, "\(label): even pitch")
+                        XCTAssertEqual(b.frame.width, a.frame.width, accuracy: 0.001, label)
+                    }
+                    XCTAssertEqual(
+                        dvorak.keys.filter { $0.row == 3 }.map(\.frame),
+                        qwerty.keys.filter { $0.row == 3 }.map(\.frame),
+                        "\(label): QWERTY's bottom row"
+                    )
+                    for (mark, shifted) in ["'": "\"", ",": "<", ".": ">", ";": ":"] {
+                        XCTAssertEqual(dvorak.keys.first { $0.kind == .character(mark) && $0.row < 3 }?.shifted, shifted, "\(label) \(mark)")
+                    }
+                    if field == .text {
+                        let characters = dvorak.keys.compactMap(\.character)
+                        XCTAssertEqual(Set(characters).count, characters.count, "\(label): two keys type one of \(characters)")
+                    }
+                    let bounds = CGRect(x: 0, y: 0, width: dvorak.width, height: dvorak.totalHeight).insetBy(dx: -0.001, dy: -0.001)
+                    for key in dvorak.keys {
+                        XCTAssertTrue(bounds.contains(key.frame), "\(label) \(key.label)")
+                        XCTAssertEqual(dvorak.hitTest(CGPoint(x: key.frame.midX, y: key.frame.midY))?.kind, key.kind, "\(label) \(key.label)")
+                    }
                 }
-            }
-        }
-        for (off, on) in cases {
-            let label = describe(on) + " globe=\(on.showsGlobe) emoji=\(on.showsEmoji) joins=\(on.joinsUnfoldedKeyboard)"
-            // The split keyboard's bars and keys use SplitGeometry's own gap and width.
-            let gap = on.isSplit ? SplitGeometry.gap : on.metrics.gap
-            let letterWidth = on.isSplit ? SplitGeometry.keyWidth : on.letterWidth
-            let offSpace = try XCTUnwrap(off.keys.first { $0.row == 3 && $0.kind == .space })
-            let wideEnough = offSpace.frame.width >= 2 * letterWidth + gap
-            if let semicolon = on.key(.character(";")) {
-                XCTAssertTrue(wideEnough, "\(label): no room for a semicolon")
-                let space = try XCTUnwrap(on.key(.space))
-                XCTAssertEqual(semicolon.frame.maxX + gap, space.frame.minX, accuracy: 0.001, "\(label): just left of space")
-                XCTAssertEqual(space.frame.maxX, offSpace.frame.maxX, accuracy: 0.001, "\(label): space ends where it did")
-                XCTAssertEqual(semicolon.frame.width, letterWidth, accuracy: 0.001, "\(label): a letter wide")
-                XCTAssertEqual(semicolon.frame.height, space.frame.height, accuracy: 0.001, label)
-                XCTAssertEqual(semicolon.shifted, ":", label)
-            } else {
-                XCTAssertFalse(wideEnough, "\(label): the space bar had room")
-            }
-            for kind in [KeyKind.character(","), .character("."), .character(";")] {
-                XCTAssertLessThanOrEqual(on.keys.filter { $0.kind == kind }.count, 1, "\(label): two \(kind) keys")
-            }
-            // A split layout shares its middle letters (g and v) by design; elsewhere every
-            // character key is its own.
-            if !on.isSplit {
-                let characters = on.keys.compactMap(\.character)
-                XCTAssertEqual(Set(characters).count, characters.count, "\(label): two keys type \(characters)")
-            }
-            let bounds = CGRect(x: 0, y: 0, width: on.width, height: on.totalHeight).insetBy(dx: -0.001, dy: -0.001)
-            for key in on.keys {
-                XCTAssertTrue(bounds.contains(key.frame), "\(label) \(key.label)")
-                XCTAssertEqual(on.hitTest(CGPoint(x: key.frame.midX, y: key.frame.midY))?.kind, key.kind, "\(label) \(key.label)")
             }
         }
     }
 
-    /// Adaptive touch learns the punctuated row apart from Apple's Dvorak, and only where that
-    /// row is drawn: a QWERTY keyboard, a non-letter page and a Dvorak URL or email field keep
-    /// every centre they learned with the experiment on.
-    func testDvorakPunctuationOnlyThePunctuatedRowIsItsOwnAdaptiveTouchPlane() throws {
-        func plane(_ layout: KeyboardLayout) throws -> UInt64 {
-            try XCTUnwrap(AdaptiveTouchGeometry(layout: layout)).key
+    func testDvorakKeepsDeleteOnEveryPage() {
+        for (width, posture, inset) in [(CGFloat(402), KeyboardPosture.phone, CGFloat(0)), (452, .cover, 7), (801, .unfoldedWide, 75)] {
+            let qwerty = KeyboardLayout(width: width, language: .english, posture: posture, windowInset: inset)
+            for layer in layers {
+                let dvorak = KeyboardLayout(width: width, layer: layer, language: .english, letters: .dvorak, posture: posture, windowInset: inset)
+                XCTAssertEqual(dvorak.key(.delete)?.frame, qwerty.key(.delete)?.frame, "\(width)pt \(layer)")
+                if layer != .letters {
+                    XCTAssertEqual(dvorak.keys, KeyboardLayout(width: width, layer: layer, language: .english, posture: posture, windowInset: inset).keys)
+                }
+            }
         }
-        let qwerty = KeyboardLayout(width: 402, language: .english)
-        let qwertyOn = KeyboardLayout(width: 402, language: .english, dvorakPunctuation: true)
-        XCTAssertEqual(try plane(qwertyOn), try plane(qwerty), "QWERTY doesn't move")
-        XCTAssertFalse(qwertyOn.dvorakPunctuation, "the flag means nothing on QWERTY")
-        for field in [KeyboardFieldKind.url, .email] {
-            let off = KeyboardLayout(width: 402, field: field, language: .english, letters: .dvorak)
-            let on = KeyboardLayout(width: 402, field: field, language: .english, letters: .dvorak, dvorakPunctuation: true)
-            XCTAssertFalse(on.hasDvorakPunctuationRow, "\(field): no row 1 punctuation")
-            XCTAssertEqual(try plane(on), try plane(off), "\(field): its letters are the same plane")
+    }
+
+    func testDvorakSplitsFiveAndFiveOnTheUnfoldedDuo() throws {
+        let layout = KeyboardLayout(width: 801, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
+        let qwerty = KeyboardLayout(width: 801, language: .english, posture: .unfoldedWide, windowInset: 75)
+        let split = try XCTUnwrap(layout.split)
+        func half(_ row: Int, right: Bool) -> [KeyboardKey] {
+            layout.keys.filter { $0.row == row && $0.character != nil && ($0.frame.midX > split.middle) == right }
+                .sorted { $0.frame.minX < $1.frame.minX }
         }
-        for layer in [KeyboardLayer.numbers, .symbols] {
-            let off = KeyboardLayout(width: 402, layer: layer, language: .english, letters: .dvorak)
-            let on = KeyboardLayout(width: 402, layer: layer, language: .english, letters: .dvorak, dvorakPunctuation: true)
-            XCTAssertFalse(on.hasDvorakPunctuationRow, "\(layer): no letters page")
-            XCTAssertNil(AdaptiveTouchGeometry(layout: on))
-            XCTAssertNil(AdaptiveTouchGeometry(layout: off))
+        let rows = [("',.py", "fgcrl"), ("aoeui", "dhtns"), (";qjkx", "bmwvz")]
+        for (row, (left, right)) in rows.enumerated() {
+            XCTAssertEqual(half(row, right: false).compactMap(\.character).joined(), left)
+            XCTAssertEqual(half(row, right: true).compactMap(\.character).joined(), right)
+            for key in half(row, right: false) + half(row, right: true) {
+                XCTAssertEqual(key.frame.width, SplitGeometry.keyWidth, accuracy: 0.001, key.label)
+            }
+            let inner = (try XCTUnwrap(half(row, right: false).last), try XCTUnwrap(half(row, right: true).first))
+            XCTAssertLessThan(inner.0.hitFrame.maxX, inner.1.hitFrame.minX, "row \(row + 1): the middle is no key's")
         }
-        let apple = KeyboardLayout(width: 402, language: .english, letters: .dvorak)
-        let punctuated = KeyboardLayout(width: 402, language: .english, letters: .dvorak, dvorakPunctuation: true)
-        XCTAssertTrue(punctuated.hasDvorakPunctuationRow)
-        XCTAssertNotEqual(try plane(punctuated), try plane(apple), "the narrower row 1 is its own plane")
+        XCTAssertEqual(split.leftEdge, qwerty.split?.leftEdge)
+        XCTAssertEqual(split.rightEdge, qwerty.split?.rightEdge)
+        XCTAssertEqual(layout.key(.shift)?.frame, qwerty.key(.shift)?.frame)
+        XCTAssertEqual(layout.key(.delete)?.frame, qwerty.key(.delete)?.frame)
+        XCTAssertEqual(layout.key(.delete)?.row, 2)
+        XCTAssertEqual(layout.key(.character("'"))?.shifted, "\"")
+        XCTAssertEqual(layout.key(.character(";"))?.shifted, ":")
+        for key in layout.keys {
+            XCTAssertEqual(layout.hitTest(CGPoint(x: key.frame.midX, y: key.frame.midY))?.kind, key.kind, key.label)
+        }
+    }
+
+    func testSplitDecodersReadEveryLayoutAsOneKeyboard() throws {
+        for language in KeyboardLanguage.allCases {
+            for letters in language.letterLayouts {
+                let layout = KeyboardLayout(width: 801, language: language, letters: letters, posture: .unfoldedWide, windowInset: 75)
+                let label = "\(language) \(letters)"
+                let centres = try XCTUnwrap(TypingDecoder.Keys(layout: layout)).centres
+                let pairs = Array(centres)
+                for (i, a) in pairs.enumerated() {
+                    for b in pairs[(i + 1)...] {
+                        XCTAssertGreaterThan(hypot(a.value.x - b.value.x, a.value.y - b.value.y), SplitGeometry.keyWidth, "\(label): \(a.key) and \(b.key)")
+                    }
+                }
+                for key in layout.keys {
+                    guard let c = key.character, c.count == 1, let letter = c.first, let centre = centres[letter] else { continue }
+                    let point = CGPoint(x: key.frame.midX, y: key.frame.midY)
+                    XCTAssertEqual(layout.unsplit(point).x, centre.x, accuracy: SplitGeometry.keyWidth / 2, "\(label): \(letter)")
+                    XCTAssertEqual(layout.joinedForSwipe(point).x, centre.x, accuracy: SplitGeometry.keyWidth / 2, "\(label): \(letter) swiped")
+                }
+            }
+        }
+        let dvorak = KeyboardLayout(width: 801, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
+        let centres = try XCTUnwrap(TypingDecoder.Keys(layout: dvorak)).centres
+        XCTAssertEqual(centres.count, 26)
+        for (before, after) in [("y", "f"), ("i", "d"), ("x", "b")] {
+            let a = try XCTUnwrap(centres[Character(before)]), b = try XCTUnwrap(centres[Character(after)])
+            XCTAssertEqual(b.x - a.x, SplitGeometry.pitch, accuracy: 0.001, "\(after) one key after \(before)")
+        }
     }
 
     /// Settings › Labs › Comma and period keys changes only an iPhone's letters page in a
     /// text field: every other page, field, arrangement and iPad builds the same keys with it on
-    /// as with it off, and where Dvorak punctuation is drawn its row 1 already has both.
+    /// as with it off, and Dvorak's row 1 already has both.
     func testCommaAndPeriodKeysChangeOnlyAnIPhonesLettersPage() {
         for width in portraitWidths {
             for layer in layers {
@@ -1227,7 +1099,7 @@ final class KeyboardLayoutTests: XCTestCase {
                                 width: width, layer: layer, field: field, showsGlobe: globe,
                                 language: .english, letters: letters, commaPeriodKeys: true
                             )
-                            XCTAssertEqual(on.commaPeriodKeys, layer == .letters && field == .text, label)
+                            XCTAssertEqual(on.commaPeriodKeys, layer == .letters && field == .text && letters != .dvorak, label)
                             if on.commaPeriodKeys {
                                 XCTAssertNotEqual(on.keys, off.keys, label)
                                 XCTAssertEqual(on.keys.filter { $0.kind == .character(",") }.count, 1, label)
@@ -1249,13 +1121,9 @@ final class KeyboardLayoutTests: XCTestCase {
                 XCTAssertEqual(on.keys, off.keys, "\(pad) \(orientation)")
             }
         }
-        // Dvorak punctuation already puts comma and period on row 1, so they aren't added again
-        // and the semicolon stays exactly where it was.
-        let dvorakOff = KeyboardLayout(width: 402, language: .english, letters: .dvorak, dvorakPunctuation: true)
-        let dvorakOn = KeyboardLayout(
-            width: 402, language: .english, letters: .dvorak,
-            dvorakPunctuation: true, commaPeriodKeys: true
-        )
+        // Dvorak's row 1 has comma and period, so they aren't added again.
+        let dvorakOff = KeyboardLayout(width: 402, language: .english, letters: .dvorak)
+        let dvorakOn = KeyboardLayout(width: 402, language: .english, letters: .dvorak, commaPeriodKeys: true)
         XCTAssertFalse(dvorakOn.commaPeriodKeys)
         XCTAssertEqual(dvorakOn.keys, dvorakOff.keys)
         // A web search field keeps Apple's one `.` by the space bar, and gains no comma.
@@ -1263,7 +1131,6 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(search.keys.filter { $0.kind == .character(".") }.count, 1)
         XCTAssertNil(search.key(.character(",")))
         XCTAssertEqual(dvorakOn.key(.character(","))?.row, 0, "row 1's, not the bottom row's")
-        XCTAssertEqual(dvorakOn.key(.character(";"))?.row, 3, "the semicolon stays")
     }
 
     /// Settings › Labs › Comma and period keys, on: a comma sits just left of the space
@@ -1349,7 +1216,6 @@ final class KeyboardLayoutTests: XCTestCase {
         let right = try bar(on, left: false)
         let comma = try XCTUnwrap(on.key(.character(",")))
         let period = try XCTUnwrap(on.key(.character(".")))
-        XCTAssertNil(on.key(.character(";")), "the semicolon is Dvorak punctuation's")
         XCTAssertEqual(comma.frame.minX, offLeft.frame.minX, accuracy: 0.01, "at the left bar's left end")
         XCTAssertEqual(comma.frame.maxX + SplitGeometry.gap, left.frame.minX, accuracy: 0.01, "just left of space")
         XCTAssertEqual(left.frame.maxX, offLeft.frame.maxX, accuracy: 0.01, "the left bar ends where it did")
@@ -3746,20 +3612,6 @@ final class FullKeyboardSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.object(forKey: "experiments.joinKeyboardWhenUnfolded") as? Bool, true)
         settings.applyLaunchArguments(["HEX", FullKeyboardSettings.joinUnfoldedKeyboardLaunchArgument, "off"])
         XCTAssertFalse(settings.joinsKeyboardWhenUnfolded)
-    }
-
-    /// Settings › Labs › Dvorak punctuation keys is off by default, keeps its App Group
-    /// key, and `--experiment-dvorak-punctuation` turns it on.
-    func testDvorakPunctuationIsOffByDefault() throws {
-        let suite = "FullKeyboardSettingsTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let settings = FullKeyboardSettings(defaults: defaults)
-        XCTAssertFalse(settings.dvorakPunctuation)
-        XCTAssertFalse(FullKeyboardSettings(defaults: nil).dvorakPunctuation, "without the App Group")
-        settings.applyLaunchArguments(["HEX", FullKeyboardSettings.dvorakPunctuationLaunchArgument])
-        XCTAssertTrue(settings.dvorakPunctuation)
-        XCTAssertEqual(defaults.object(forKey: "experiments.dvorakPunctuation") as? Bool, true)
     }
 
     /// Settings › Labs › Comma and period keys is off by default, keeps its App Group

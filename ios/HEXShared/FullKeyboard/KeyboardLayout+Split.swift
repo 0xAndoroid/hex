@@ -16,16 +16,11 @@ extension KeyboardLayout {
         language: KeyboardLanguage,
         letters: KeyboardLetterLayout = .own,
         hexPlacement placement: HexKeyPlacement,
-        dvorakPunctuation: Bool = false,
         commaPeriodKeys: Bool = false
     ) -> (keys: [KeyboardKey], split: SplitGeometry) {
         typealias G = SplitGeometry
-        // Dvorak splits like the other layouts, delete ending row 3 (Apple's split Dvorak unobserved).
         let rows = characterRows(for: layer, language: language, letters: letters)
-        // Settings › Labs › Dvorak punctuation, as on the joined keyboard: a URL, email or
-        // web search field keeps its own `.` key, so its row 1 stays Apple's.
-        let punctuation = layer == .letters && letters == .dvorak && dvorakPunctuation
-        let punctuationRow = punctuation && field == .text
+        let shiftedSymbols = layer == .letters ? letters.shiftedSymbols : [:]
         let left = inset + m.side
         let right = width - inset - m.side
         let p = G.pitch
@@ -42,11 +37,11 @@ extension KeyboardLayout {
         func addRow(_ chars: [String], row: Int, leftStart: CGFloat, rightEnd: CGFloat) -> (CGFloat, CGFloat) {
             let (l, r) = G.halves(chars)
             for (i, ch) in l.enumerated() {
-                add(.character(ch), row: row, x: leftStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false)
+                add(.character(ch), row: row, x: leftStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
             }
             let rStart = rightEnd - CGFloat(r.count) * p + G.gap
             for (i, ch) in r.enumerated() {
-                add(.character(ch), row: row, x: rStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: true)
+                add(.character(ch), row: row, x: rStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: true, shifted: shiftedSymbols[ch])
             }
             return (leftStart + CGFloat(l.count) * p - G.gap, rStart)
         }
@@ -57,34 +52,9 @@ extension KeyboardLayout {
             _ = addRow(numberRowDigits, row: numberRowIndex, leftStart: left, rightEnd: right)
         }
 
-        // Rows 1 and 2: row 2 sits half a key in from each side. With the experiment, comma and
-        // period join row 1's left half on a pitch narrowed so that half keeps its right edge,
-        // and the right half stays exactly where it was: the split gap doesn't move.
-        let leftEdge: CGFloat
-        let rightEdge: CGFloat
-        if punctuationRow {
-            let (leftChars, rightChars) = G.halves(rows[0])
-            let edge = left + CGFloat(leftChars.count) * p - G.gap
-            // The half keeps its keys, g on both halves included, and the two punctuation keys
-            // take their room from the pitch.
-            let chars = [",", "."] + leftChars
-            let rowWidth = min(G.keyWidth, (edge - left + G.gap) / CGFloat(chars.count) - G.gap)
-            let shifted = [",": "<", ".": ">"]
-            for (i, ch) in chars.enumerated() {
-                add(.character(ch), row: 0, x: left + CGFloat(i) * (rowWidth + G.gap), w: rowWidth, label: ch, rightHalf: false, shifted: shifted[ch])
-            }
-            let start = right - CGFloat(rightChars.count) * p + G.gap
-            for (i, ch) in rightChars.enumerated() {
-                add(.character(ch), row: 0, x: start + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: true)
-            }
-            leftEdge = edge
-            rightEdge = start
-        } else {
-            let edges = addRow(rows[0], row: 0, leftStart: left, rightEnd: right)
-            leftEdge = edges.0
-            rightEdge = edges.1
-        }
-        _ = addRow(rows[1], row: 1, leftStart: left + p / 2, rightEnd: right - p / 2)
+        // Rows 1 and 2: row 2 sits half a key in from each side.
+        let (leftEdge, rightEdge) = addRow(rows[0], row: 0, leftStart: left, rightEnd: right)
+        let edges1 = addRow(rows[1], row: 1, leftStart: left + p / 2, rightEnd: right - p / 2)
 
         // Row 3: shift (or the page switch) and delete at the sides, the middle keys a key and a
         // half in from each side.
@@ -93,7 +63,7 @@ extension KeyboardLayout {
         case .numbers: add(.layerSwitch(.symbols), row: 2, x: left, w: G.modifierWidth, label: "#+=", rightHalf: false)
         case .symbols: add(.layerSwitch(.numbers), row: 2, x: left, w: G.modifierWidth, label: "123", rightHalf: false)
         }
-        _ = addRow(rows[2], row: 2, leftStart: left + 1.5 * p, rightEnd: right - 1.5 * p)
+        let edges2 = addRow(rows[2], row: 2, leftStart: left + 1.5 * p, rightEnd: right - 1.5 * p)
         add(.delete, row: 2, x: right - G.modifierWidth, w: G.modifierWidth, label: "delete", rightHalf: true)
 
         // Row 4: 123/ABC, globe?, emoji? and a space bar on the left; a space bar, the field's
@@ -110,15 +80,7 @@ extension KeyboardLayout {
             add(.emoji, row: 3, x: x, w: G.smallKeyWidth, label: "emoji", rightHalf: false)
             x += G.smallKeyWidth + G.gap
         }
-        // With the experiment, a semicolon sits just before the left space bar, which keeps
-        // ending where it did, where the bar holds a key and a space besides.
-        var leftSpaceW = max(G.keyWidth, leftEdge - x)
-        if punctuation, leftSpaceW >= 2 * G.keyWidth + G.gap {
-            add(.character(";"), row: 3, x: x, w: G.keyWidth, label: ";", rightHalf: false, shifted: ":")
-            x += G.keyWidth + G.gap
-            leftSpaceW -= G.keyWidth + G.gap
-        }
-        add(.space, row: 3, x: x, w: leftSpaceW, label: "space", rightHalf: false)
+        add(.space, row: 3, x: x, w: max(G.keyWidth, leftEdge - x), label: "space", rightHalf: false)
 
         var trailing = field.keysRightOfSpace(width: G.smallKeyWidth)
         if !placement.isInStrip {
@@ -171,7 +133,13 @@ extension KeyboardLayout {
             let hitFrame = CGRect(x: target.minX, y: target.minY, width: target.width, height: top - target.minY)
             keys.append(KeyboardKey(kind: .hex, row: -1, frame: frame, hitFrame: hitFrame, label: "hex"))
         }
-        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge))
+        let joins = [(leftEdge, rightEdge), edges1, edges2].enumerated().map { row, edges in
+            let (l, r) = G.halves(rows[row])
+            let band = keys.first { $0.row == row }?.hitFrame ?? .zero
+            let lands = l.last == r.first ? edges.0 - G.keyWidth : edges.0 + G.gap
+            return G.Join(leftEnd: edges.0, rightStart: edges.1, shift: edges.1 - lands, minY: band.minY, maxY: band.maxY)
+        }
+        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, joins: joins))
     }
 }
 

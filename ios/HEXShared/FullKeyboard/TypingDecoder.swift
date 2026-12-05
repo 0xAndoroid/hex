@@ -439,7 +439,8 @@ nonisolated struct TypingDecoder {
             var bottom: CGFloat = 0
             var space: CGRect?
             for key in layout.keys where key.kind == .space {
-                let minX = layout.unsplitX(key.frame.minX), maxX = layout.unsplitX(key.frame.maxX)
+                let minX = layout.unsplit(CGPoint(x: key.frame.minX, y: key.frame.midY)).x
+                let maxX = layout.unsplit(CGPoint(x: key.frame.maxX, y: key.frame.midY)).x
                 let bar = CGRect(x: minX, y: key.frame.minY, width: max(0, maxX - minX), height: key.frame.height)
                 space = space.map { $0.union(bar) } ?? bar
             }
@@ -448,7 +449,8 @@ nonisolated struct TypingDecoder {
                 let shift = offsets[letter] ?? .zero
                 // A split layout's halves are pushed together, so a letter on both halves (G, V)
                 // has one centre, where the unsplit keyboard has it.
-                centres[letter] = CGPoint(x: layout.unsplitX(key.frame.midX) + shift.dx, y: key.frame.midY + shift.dy)
+                let centre = layout.unsplit(CGPoint(x: key.frame.midX, y: key.frame.midY))
+                centres[letter] = CGPoint(x: centre.x + shift.dx, y: centre.y + shift.dy)
                 bottom = max(bottom, key.frame.midY)
             }
             let m = layout.metrics

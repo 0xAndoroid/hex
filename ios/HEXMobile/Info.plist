@@ -44,7 +44,7 @@
 			<string>anomaly.hex.mobile.keyboard-session</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>hex-dictation</string>
+				<string>ee-andrew-hex</string>
 			</array>
 		</dict>
 	</array>

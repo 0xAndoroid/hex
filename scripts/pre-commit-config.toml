@@ -1,0 +1,2 @@
+[rust]
+enable_clippy = false

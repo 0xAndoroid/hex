@@ -159,15 +159,9 @@ final class FullKeyboardEngine {
     var joinsUnfoldedKeyboard = false {
         didSet { if joinsUnfoldedKeyboard != oldValue { rebuildLayout(cause: "join_unfolded") } }
     }
-    /// Settings › Labs › Dvorak punctuation keys (off by default): English's Dvorak
-    /// letters gain comma and period on row 1 and a semicolon by the space bar, which type
-    /// `<`, `>` and `:` with shift.
-    var dvorakPunctuation = false {
-        didSet { if dvorakPunctuation != oldValue { rebuildLayout(cause: "dvorak_punctuation") } }
-    }
     /// Settings › Labs › Comma and period keys (off by default): a comma left of the
     /// space bar and a period right of it on an iPhone's letters page in a text field, unless
-    /// Dvorak punctuation already puts them on row 1.
+    /// the letters are Dvorak's, whose row 1 has them.
     var commaPeriodKeys = false {
         didSet { if commaPeriodKeys != oldValue { rebuildLayout(cause: "comma_period_keys") } }
     }
@@ -513,7 +507,7 @@ final class FullKeyboardEngine {
         for other in touchOrder {
             guard var touch = touches[other], !touch.committed else { continue }
             if touch.key.kind == .space, !touch.isLanguageSwipe {
-                typeSpace(at: CGPoint(x: layout.unsplitX(touch.startPoint.x), y: touch.startPoint.y))
+                typeSpace(at: layout.unsplit(touch.startPoint))
             } else if touch.key.character == nil {
                 continue
             } else if activeAccentTouchID == other, let menu = activeAccentMenu {
@@ -837,7 +831,7 @@ final class FullKeyboardEngine {
                 ])
                 onLanguageSwipe?(step)
             } else if !touch.committed {
-                typeSpace(at: CGPoint(x: layout.unsplitX(touch.startPoint.x), y: touch.startPoint.y))
+                typeSpace(at: layout.unsplit(touch.startPoint))
             }
         case .returnKey:
             commitHangulComposition()
@@ -1009,7 +1003,7 @@ final class FullKeyboardEngine {
             return
         }
         spaceBeforeNextWord(character)
-        // The Dvorak punctuation keys' symbols follow a shift you pressed, or caps lock, not
+        // Dvorak's punctuation keys' symbols follow a shift you pressed, or caps lock, not
         // auto-capitalization; the docked iPad's two-symbol keys have always followed both.
         let shifted = layout.metrics.pad?.isDocked == true || shift.isUserShift ? key.shifted : nil
         var text = layerState.layer == .letters && shift.isUppercase ? shifted ?? character.uppercased() : character
@@ -1290,8 +1284,8 @@ final class FullKeyboardEngine {
             finishedWord = nil
         }
         if text.count == 1, text.first?.isLetter == true {
-            // Spatial autocorrect reads taps as on the unsplit keyboard (`KeyboardLayout.unsplitX`).
-            tokenTaps.append(point.map { CGPoint(x: layout.unsplitX($0.x), y: $0.y) })
+            // Spatial autocorrect reads taps as on the unsplit keyboard (`KeyboardLayout.unsplit`).
+            tokenTaps.append(point.map(layout.unsplit))
         } else {
             tokenTaps.removeAll()
             if let adaptive = adaptiveLearning {
@@ -1386,7 +1380,6 @@ final class FullKeyboardEngine {
             pad: pad,
             numberRow: hasNumberRow,
             joinsUnfoldedKeyboard: joinsUnfoldedKeyboard,
-            dvorakPunctuation: dvorakPunctuation,
             commaPeriodKeys: commaPeriodKeys,
             availableHeight: availableHeight
         )

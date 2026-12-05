@@ -38,8 +38,8 @@ nonisolated struct KeyboardKey: Equatable, Sendable {
     var gapHitFrame: CGRect?
     let label: String
     /// What the key types with shift instead of its character: the docked iPad's two-symbol
-    /// keys (, and !, . and ?), which show both (`KeyboardLayout.padPairs`), and the Dvorak
-    /// punctuation keys (<, > and :).
+    /// keys (, and !, . and ?), which show both (`KeyboardLayout.padPairs`), and Dvorak's
+    /// punctuation keys (`KeyboardLetterLayout.shiftedSymbols`).
     var shifted: String?
     /// What pulling the key down types, drawn small above its label: Apple's key flicks on a
     /// docked iPad (`KeyboardFlicks`); nil elsewhere.
@@ -610,16 +610,11 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     /// Settings › Labs › Join the keyboard when unfolded: the Duo unfolded upright
     /// draws one keyboard rather than Apple's split one.
     let joinsUnfoldedKeyboard: Bool
-    /// Settings › Labs › Dvorak punctuation keys: English's Dvorak letters gain comma
-    /// and period on row 1 and a semicolon by the space bar. False on every other arrangement,
-    /// and on a docked iPad, so those layouts are the same with the experiment on or off.
-    let dvorakPunctuation: Bool
     /// Settings › Labs › Comma and period keys: a comma just left of the space bar and a
     /// period just right of it on an iPhone's letters page in a text field. False where the
     /// experiment never draws them (other pages and fields, web search's with its own `.` among
-    /// them, an iPad, and Dvorak letters with Dvorak punctuation, which puts them on row 1). True
-    /// even where the space bar has no room and they are skipped, so a bar too narrow is key for
-    /// key the same either way.
+    /// them, an iPad, and Dvorak letters, whose row 1 has both). True even where the space bar
+    /// has no room and they are skipped, so a bar too narrow is key for key the same either way.
     let commaPeriodKeys: Bool
     /// Where the Hex key sits: Settings › Keyboard › Hex key picks the strip's trailing
     /// (Right) or leading (Left) end.
@@ -649,7 +644,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         pad: KeyboardPadPlacement? = nil,
         numberRow: Bool = false,
         joinsUnfoldedKeyboard: Bool = false,
-        dvorakPunctuation: Bool = false,
         commaPeriodKeys: Bool = false,
         availableHeight: CGFloat? = nil
     ) {
@@ -670,12 +664,10 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         self.language = language
         self.posture = posture
         self.joinsUnfoldedKeyboard = joinsUnfoldedKeyboard
-        // Apple's own keys stand in for these on every other arrangement, and docked on an iPad.
-        self.dvorakPunctuation = dvorakPunctuation && pad?.isDocked != true && letters == .dvorak
         // An iPhone's letters page in a text field only (not web search, whose `.` is Apple's),
-        // and not where Dvorak punctuation already puts comma and period on row 1.
+        // and not on Dvorak, whose row 1 has comma and period.
         self.commaPeriodKeys = commaPeriodKeys && pad == nil && layer == .letters && field == .text
-            && !self.dvorakPunctuation
+            && letters != .dvorak
         let innerWidth = width - 2 * self.horizontalInset
         var metrics = KeyboardMetrics.for(
             orientation, innerWidth: innerWidth, posture: posture, windowInset: windowInset, phoneSize: phoneSize, pad: pad,
@@ -717,7 +709,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 language: language,
                 letters: letters,
                 hexPlacement: hexPlacement,
-                dvorakPunctuation: self.dvorakPunctuation,
                 commaPeriodKeys: self.commaPeriodKeys
             )
             self.keys = built.keys
@@ -735,7 +726,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 letters: letters,
                 hexPlacement: hexPlacement,
                 joinedUnfoldedWide: joinsUnfoldedKeyboard && posture == .unfoldedWide && orientation == .portrait,
-                dvorakPunctuation: self.dvorakPunctuation,
                 commaPeriodKeys: self.commaPeriodKeys
             )
             self.split = nil
@@ -744,16 +734,14 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
 
     var isSplit: Bool { split != nil }
 
-    /// Whether this layout draws the experiment's row: Dvorak letters in a text field (a URL,
-    /// email or web search field keeps its own `.`). Only then is its row 1 a key plane
-    /// Adaptive touch learns.
-    var hasDvorakPunctuationRow: Bool { dvorakPunctuation && layer == .letters && letters == .dvorak && field == .text }
-
     /// The Duo folded draws Apple's key labels smaller: its 123 is 70 px wide there against
     /// Hex's 80 at 2.95 px per point (iOS 27.2), 0.875 of Hex's upright iPhone size, the same
     /// share Apple's turned keyboard uses. Every other posture draws its labels as they are.
     static let coverLabelScale: CGFloat = 0.875
     var keyLabelScale: CGFloat { posture == .cover && orientation == .portrait ? Self.coverLabelScale : 1 }
+    /// No keycap is narrower (`KeyboardLayoutTests` holds every layout to it); Ukrainian's twelve-key
+    /// rows come closest, 20.7 pt at 320 pt.
+    static let narrowestKey: CGFloat = 20
 
     /// Settings › Keyboard › Number row's band is above row 1 (`KeyboardMetrics.numberRowHeight`);
     /// its digits show on every page but 123 (`drawsNumberRow`).
@@ -879,11 +867,11 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         return Self.letterWidth(innerWidth: width - 2 * horizontalInset, metrics: metrics)
     }
 
-    /// `x` as it would be with the halves pushed together, so a tap on the right half's G and
-    /// one on the left half's land on the same key for Spatial autocorrect.
-    func unsplitX(_ x: CGFloat) -> CGFloat {
-        guard let split, x >= split.middle else { return x }
-        return x - split.shift
+    /// `point` as on the unsplit keyboard: right of the middle it moves left by its row's
+    /// `SplitGeometry.Join.shift`, so a tap on either G is one key for Spatial autocorrect.
+    func unsplit(_ point: CGPoint) -> CGPoint {
+        guard let split, point.x >= split.middle else { return point }
+        return CGPoint(x: point.x - split.join(atY: point.y).shift, y: point.y)
     }
 
     /// The width of this page's character keys: `letterWidth`, or narrower where a row
@@ -891,9 +879,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     var characterWidth: CGFloat {
         if isSplit { return SplitGeometry.keyWidth }
         if let padLetterWidth { return padLetterWidth }
-        if layer == .letters, letters == .dvorak {
-            return Self.dvorakLetterWidth(innerWidth: width - 2 * horizontalInset, metrics: metrics)
-        }
         return Self.letterWidth(
             innerWidth: width - 2 * horizontalInset,
             metrics: metrics,
@@ -940,14 +925,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         (innerWidth - 2 * metrics.side - CGFloat(columns - 1) * metrics.gap) / CGFloat(columns)
     }
 
-    /// Dvorak's letter keys: narrower than a 10-key row's, so shift and nine letters fill row 3
-    /// edge to edge, as on Apple's (iOS 27.0 simulator: a 38.3 pt pitch where QWERTY's is 39.5 pt
-    /// on a 402 pt iPhone).
-    static func dvorakLetterWidth(innerWidth: CGFloat, metrics: KeyboardMetrics) -> CGFloat {
-        let modifier = modifierWidth(letterWidth: letterWidth(innerWidth: innerWidth, metrics: metrics), gap: metrics.gap, metrics: metrics)
-        return (innerWidth - 2 * metrics.side - modifier) / 9 - metrics.gap
-    }
-
     /// Keys across the widest of rows 1 and 2, never fewer than 10.
     static func columns(_ rows: [[String]]) -> Int {
         max(10, rows.prefix(2).map(\.count).max() ?? 10)
@@ -984,9 +961,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
 
     /// `joinedUnfoldedWide` is the Duo unfolded upright with Settings › Labs › Join the
     /// keyboard when unfolded on: its rows keep the split keyboard's 39 pt keycaps, under the
-    /// portrait bottom row's columns. `dvorakPunctuation` is the experiment of that name: comma
-    /// and period on row 1 and a semicolon by the space bar. `commaPeriodKeys` is the other
-    /// experiment's, already narrowed to the letters page in a text field on an iPhone.
+    /// portrait bottom row's columns. `commaPeriodKeys` is Settings › Labs › Comma and period
+    /// keys, already narrowed to the letters page in a text field on an iPhone.
     private static func buildKeys(
         width: CGFloat,
         metrics m: KeyboardMetrics,
@@ -999,23 +975,15 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         letters: KeyboardLetterLayout,
         hexPlacement placement: HexKeyPlacement,
         joinedUnfoldedWide: Bool,
-        dvorakPunctuation: Bool,
         commaPeriodKeys: Bool
     ) -> [KeyboardKey] {
         let innerWidth = width - 2 * inset
         let rows = characterRows(for: layer, language: language, letters: letters)
-        let dvorak = layer == .letters && letters == .dvorak
-        // Settings › Labs › Dvorak punctuation: a URL, email or web search field keeps
-        // its own `.` key by the space bar, so its row 1 stays Apple's rather than have a
-        // second one.
-        let punctuation = dvorak && dvorakPunctuation
-        let punctuationRow = punctuation && field == .text
+        let shiftedSymbols = layer == .letters ? letters.shiftedSymbols : [:]
         // Modifiers and the bottom row keep the 10-key sizes; an 11-key layout narrows only
         // its character keys, and row 3's letters sit centred between shift and delete.
         let referenceW = letterWidth(innerWidth: innerWidth, metrics: m)
-        let lw = dvorak
-            ? dvorakLetterWidth(innerWidth: innerWidth, metrics: m)
-            : letterWidth(innerWidth: innerWidth, metrics: m, columns: columns(rows))
+        let lw = letterWidth(innerWidth: innerWidth, metrics: m, columns: columns(rows))
         let modW = modifierWidth(letterWidth: referenceW, gap: m.gap, metrics: m)
         let left = inset + m.side
         let right = width - inset - m.side
@@ -1035,7 +1003,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         func addCharacters(_ chars: [String], row: Int, startX: CGFloat, keyWidth: CGFloat) {
             var x = startX
             for ch in chars {
-                add(.character(ch), row: row, x: x, w: keyWidth, label: ch)
+                add(.character(ch), row: row, x: x, w: keyWidth, label: ch, shifted: shiftedSymbols[ch])
                 x += keyWidth + m.gap
             }
         }
@@ -1045,28 +1013,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             return inset + (innerWidth - total) / 2
         }
 
-        if dvorak {
-            // Apple's Dvorak: row 1's seven letters end at a delete key a pitch and a half wide,
-            // row 2's ten start at the edge, and row 3 is shift and nine letters, edge to edge.
-            let pitch = lw + m.gap
-            let deleteW = 1.5 * pitch - m.gap
-            add(.delete, row: 0, x: right - deleteW, w: deleteW, label: "delete")
-            if punctuationRow {
-                // With the experiment, comma and period come before P on a pitch narrowed so the
-                // nine keys start at the left margin and end where row 1's letters ended.
-                let count = rows[0].count + 2
-                let rowWidth = min(lw, (right - deleteW - m.gap - left - CGFloat(count - 1) * m.gap) / CGFloat(count))
-                add(.character(","), row: 0, x: left, w: rowWidth, label: ",", shifted: "<")
-                add(.character("."), row: 0, x: left + rowWidth + m.gap, w: rowWidth, label: ".", shifted: ">")
-                addCharacters(rows[0], row: 0, startX: left + 2 * (rowWidth + m.gap), keyWidth: rowWidth)
-            } else {
-                addCharacters(rows[0], row: 0, startX: right - deleteW - CGFloat(rows[0].count) * pitch, keyWidth: lw)
-            }
-            addCharacters(rows[1], row: 1, startX: left, keyWidth: lw)
-            add(.shift, row: 2, x: left, w: modW, label: "shift")
-            addCharacters(rows[2], row: 2, startX: left + modW + m.gap, keyWidth: lw)
-        }
-
         // The number row: 1 to 0 on the 123 page's digit columns, whatever the letters.
         let numberRow = drawsNumberRow(m, layer: layer)
         if numberRow {
@@ -1074,38 +1020,50 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         }
 
         // Rows 1 and 2.
-        for row in 0..<2 where !dvorak {
+        for row in 0..<2 {
             let chars = rows[row]
             addCharacters(chars, row: row, startX: centredStart(count: chars.count, keyWidth: lw), keyWidth: lw)
         }
 
         // Row 3: shift (or the symbol-page switch), the middle keys, delete. A letter row too
         // long for full-size shift and delete (Russian's nine) narrows them to fit instead, as
-        // Apple's Russian keyboard does; every other layout keeps them at `modW`.
+        // Apple's Russian keyboard does. Dvorak's ten narrow themselves between full-size shift
+        // and delete instead, so its delete is where every other layout and page has it, unless
+        // that leaves them narrower than `narrowestKey` (17.5 pt at 320 pt: a Display Zoom
+        // iPhone, a floating iPad): then the row's twelve keys share it evenly.
         let middle = rows[2]
-        let row3ModW = layer == .letters
-            ? min(modW, (innerWidth - 2 * m.side - CGFloat(middle.count) * lw - CGFloat(middle.count + 1) * m.gap) / 2)
-            : modW
-        if !dvorak {
-            switch layer {
-            case .letters:
-                add(.shift, row: 2, x: left, w: row3ModW, label: "shift")
-            case .numbers:
-                add(.layerSwitch(.symbols), row: 2, x: left, w: modW, label: "#+=")
-            case .symbols:
-                add(.layerSwitch(.numbers), row: 2, x: left, w: modW, label: "123")
+        let count = CGFloat(middle.count)
+        let dvorak = layer == .letters && letters == .dvorak
+        var row3ModW = modW
+        var middleW = lw
+        if dvorak {
+            middleW = (right - left - 2 * modW - (count + 1) * m.gap) / count
+            if middleW < Self.narrowestKey {
+                middleW = (right - left - (count + 1) * m.gap) / (count + 2)
+                row3ModW = middleW
             }
-            if layer == .letters {
-                addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
-            } else {
-                // Apple's punctuation row: five wide keys aligned to the s..k columns between modifiers.
-                let edgeGap = 1.5 * (lw + m.gap) - modW
-                let count = CGFloat(middle.count)
-                let middleW = (innerWidth - 2 * m.side - 2 * modW - 2 * edgeGap - (count - 1) * m.gap) / count
-                addCharacters(middle, row: 2, startX: left + modW + edgeGap, keyWidth: middleW)
-            }
-            add(.delete, row: 2, x: right - row3ModW, w: row3ModW, label: "delete")
+        } else if layer == .letters {
+            row3ModW = min(modW, (innerWidth - 2 * m.side - count * lw - (count + 1) * m.gap) / 2)
         }
+        switch layer {
+        case .letters:
+            add(.shift, row: 2, x: left, w: row3ModW, label: "shift")
+        case .numbers:
+            add(.layerSwitch(.symbols), row: 2, x: left, w: modW, label: "#+=")
+        case .symbols:
+            add(.layerSwitch(.numbers), row: 2, x: left, w: modW, label: "123")
+        }
+        if dvorak {
+            addCharacters(middle, row: 2, startX: left + row3ModW + m.gap, keyWidth: middleW)
+        } else if layer == .letters {
+            addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
+        } else {
+            // Apple's punctuation row: five wide keys aligned to the s..k columns between modifiers.
+            let edgeGap = 1.5 * (lw + m.gap) - modW
+            let middleW = (innerWidth - 2 * m.side - 2 * modW - 2 * edgeGap - (count - 1) * m.gap) / count
+            addCharacters(middle, row: 2, startX: left + modW + edgeGap, keyWidth: middleW)
+        }
+        add(.delete, row: 2, x: right - row3ModW, w: row3ModW, label: "delete")
 
         // Row 4: 123/ABC, globe?, emoji?, space, field extras (@ . / . /), Hex, return.
         let layoutField: KeyboardFieldKind = field.isNumberPad ? .text : field
@@ -1233,20 +1191,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             }
         }
 
-        // Settings › Labs › Dvorak punctuation: a semicolon just left of the space bar,
-        // taking its width from it, where the bar holds a letter-wide key and a space besides.
-        if punctuation, let i = drawn.firstIndex(where: { $0.kind == .space && $0.row == 3 }) {
-            let space = drawn[i].frame
-            if space.width >= 2 * referenceW + m.gap {
-                drawn[i] = (
-                    .space, 3,
-                    CGRect(x: space.minX + referenceW + m.gap, y: space.minY, width: space.width - referenceW - m.gap, height: space.height),
-                    "space", nil
-                )
-                drawn.append((.character(";"), 3, CGRect(x: space.minX, y: space.minY, width: referenceW, height: space.height), ";", ":"))
-            }
-        }
-
         // Settings › Labs › Comma and period keys: a comma just left of the space bar and
         // a period just right of it, taking their width from it, where the bar still holds a
         // letter-wide key and a space besides both.
@@ -1322,11 +1266,31 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
     /// The left half's right edge (row 1's last keycap) and the right half's left edge.
     let leftEdge: CGFloat
     let rightEdge: CGFloat
+    let joins: [Join]
 
     /// Touches right of this belong to the right half.
     var middle: CGFloat { (leftEdge + rightEdge) / 2 }
-    /// How far the right half would move left to sit one gap after the left half.
-    var shift: CGFloat { rightEdge - leftEdge - Self.gap }
+
+    /// How one row's halves read as one row for the decoders. Rows step inward on both halves by
+    /// different amounts, so each row has its own `shift`: the right half moves left until its
+    /// first key lands on the left half's copy of a key on both halves (QWERTY's G and V), or
+    /// one pitch past the left half's last key where the row shares none (Dvorak's F after Y,
+    /// D after I, B after X). One shift for every row put Dvorak's D on I and Spanish's H on G.
+    struct Join: Equatable, Sendable {
+        /// The left half's last keycap's right edge and the right half's first keycap's left edge.
+        let leftEnd: CGFloat
+        let rightStart: CGFloat
+        let shift: CGFloat
+        /// The band of y the row's touch targets cover.
+        let minY: CGFloat
+        let maxY: CGFloat
+    }
+
+    /// The join of the row whose touch band holds `y`; row 1's elsewhere (the strip, the number
+    /// row, and the space bars, which meet where row 1's halves do).
+    func join(atY y: CGFloat) -> Join {
+        joins.first { $0.minY <= y && y < $0.maxY } ?? joins[0]
+    }
 
     /// One row's keys for each half: an even row splits down the middle, an odd one gives its
     /// middle key to both halves, as Apple's English split keeps G and V on both sides.

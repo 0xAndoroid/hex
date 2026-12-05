@@ -178,14 +178,6 @@ struct ExperimentsSettingsPage: View {
             SettingsDivider()
 
             SettingsToggleRow(
-                title: String(localized: "Dvorak punctuation keys"),
-                detail: String(localized: "Adds comma, period and semicolon keys to the English Dvorak keyboard"),
-                isOn: keyboardBinding(\.dvorakPunctuation)
-            )
-
-            SettingsDivider()
-
-            SettingsToggleRow(
                 title: String(localized: "Quick accents"),
                 detail: String(localized: "Holding a letter selects its main accent, so letting go types it. Slide to pick another."),
                 isOn: keyboardBinding(\.quickAccents)

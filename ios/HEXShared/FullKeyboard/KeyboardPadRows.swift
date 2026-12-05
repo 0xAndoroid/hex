@@ -34,7 +34,10 @@ extension KeyboardLayout {
         switch layer {
         case .letters:
             // The iPhone's French apostrophe key is the iPad's ' and : pair key (`padPairs`).
-            let rows = language.letterRows(letters).map { language.isFrench ? $0.filter { $0 != FrenchTyping.key } : $0 }
+            // Dvorak's punctuation keys are left out, and its row 3 of nine gets no pair keys.
+            let rows = language.letterRows(letters).map { row in
+                row.filter { !(language.isFrench && $0 == FrenchTyping.key) && letters.shiftedSymbols[$0] == nil }
+            }
             return (rows[0], rows[1], padPairs(letters: rows[2], layer: .letters))
         case .numbers:
             return (digits, ["@", "#", "$", "&", "*", "(", ")", "'", "\""], padPairs(letters: [], layer: .numbers))

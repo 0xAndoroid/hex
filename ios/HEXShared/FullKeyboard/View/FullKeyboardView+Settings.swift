@@ -47,17 +47,6 @@ extension FullKeyboardView {
         setNeedsLayout()
     }
 
-    /// Settings › Labs › Dvorak punctuation keys: English's Dvorak letters gain comma,
-    /// period and semicolon keys. No row changes height, so the host is asked for nothing.
-    func syncDvorakPunctuation() {
-        let on = FullKeyboardSettings().dvorakPunctuation
-        guard engine.dvorakPunctuation != on else { return }
-        plane.cancelAllTouches()
-        dismissStyleMenu()
-        engine.dvorakPunctuation = on
-        setNeedsLayout()
-    }
-
     /// Settings › Labs › Comma and period keys: a comma and a period join the space bar
     /// on an iPhone's letters page in a text field. No row changes height, so the host is asked
     /// for nothing.
@@ -133,7 +122,6 @@ extension FullKeyboardView {
             syncHexPlacement()
             syncNumberRow()
             syncJoinsUnfoldedKeyboard()
-            syncDvorakPunctuation()
             syncCommaPeriodKeys()
             refreshEmojiKey()
             let wantsAutocorrect = kbSettings.autocorrect
