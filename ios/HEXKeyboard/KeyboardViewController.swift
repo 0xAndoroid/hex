@@ -1322,7 +1322,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func updateKeyboardTraits() {
-        let globe = needsInputModeSwitchKey
+        let globe = needsInputModeSwitchKey && FullKeyboardSettings().globeKey
         if viewModel.needsGlobeKey != globe {
             viewModel.needsGlobeKey = globe
         }

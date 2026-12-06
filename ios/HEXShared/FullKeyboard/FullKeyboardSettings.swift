@@ -62,6 +62,8 @@ struct FullKeyboardSettings {
     static let keyboardLaunchArgument = "--keyboard"
     /// Simulator scenes pass `--number-row on` (or `off`) for Settings › Keyboard › Number row.
     static let numberRowLaunchArgument = "--number-row"
+    /// Simulator scenes pass `--globe-key on` (or `off`) for Settings › Keyboard › Globe key.
+    static let globeKeyLaunchArgument = "--globe-key"
     /// Simulator scenes pass `--join-unfolded-keyboard on` (or `off`) for Settings ›
     /// Labs › Join the keyboard when unfolded.
     static let joinUnfoldedKeyboardLaunchArgument = "--join-unfolded-keyboard"
@@ -98,6 +100,7 @@ struct FullKeyboardSettings {
         static let hideWordSuggestions = "experiments.hideWordSuggestions"
         static let hexKeyOnLeft = "settings.keyboardHexKeyLeft"
         static let numberRow = "settings.keyboardNumberRow"
+        static let globeKey = "settings.keyboardGlobeKey"
         static let keyFlicks = "settings.keyboardKeyFlicks"
         static let dictationBarAutoStart = "settings.dictationBarAutoStart"
         static let joinKeyboardWhenUnfolded = "experiments.joinKeyboardWhenUnfolded"
@@ -371,6 +374,15 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.numberRow) }
     }
 
+    /// Settings › Keyboard › Globe key: shows Hex's switch-keyboard (globe) key whenever iOS
+    /// asks for one (`UIInputViewController.needsInputModeSwitchKey`, on devices without iOS's
+    /// bottom globe band such as the iPhone Duo, Home-button iPhones and docked iPads). On by
+    /// default so the user keeps a way to switch keyboards; off hides Hex's globe key everywhere.
+    var globeKey: Bool {
+        get { defaults?.object(forKey: Key.globeKey) as? Bool ?? true }
+        nonmutating set { defaults?.set(newValue, forKey: Key.globeKey) }
+    }
+
     /// Settings › Keyboard › Key flicks (iPad): pulling a docked iPad key down types the
     /// character over its letter, as Apple's keyboard does (`KeyboardFlicks`). On by default, as
     /// Apple's Enable Key Flicks is; a keyboard extension can't read that one.
@@ -498,6 +510,13 @@ struct FullKeyboardSettings {
             switch arguments[index + 1] {
             case "on": numberRow = true
             case "off": numberRow = false
+            default: break
+            }
+        }
+        if let index = arguments.firstIndex(of: Self.globeKeyLaunchArgument), index + 1 < arguments.count {
+            switch arguments[index + 1] {
+            case "on": globeKey = true
+            case "off": globeKey = false
             default: break
             }
         }

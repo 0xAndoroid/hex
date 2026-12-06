@@ -23,6 +23,7 @@ extension KeyboardLayout {
         typealias G = SplitGeometry
         let rows = characterRows(for: layer, language: language, letters: letters)
         let shiftedSymbols = layer == .letters ? letters.shiftedSymbols : [:]
+        let shiftOnRow3 = Self.duoDvorakShiftOnRow3(layer: layer, letters: letters)
         let left = inset + m.side
         let right = width - inset - m.side
         let p = G.pitch
@@ -39,10 +40,14 @@ extension KeyboardLayout {
         /// One row's halves, `inset` in from each side: the left half from the keyboard's left
         /// side, the right half up to its right side. Returns the left half's inner edge and the
         /// right half's.
-        func addRow(_ chars: [String], row: Int, inset: CGFloat = 0) -> (CGFloat, CGFloat) {
+        func addRow(_ chars: [String], row: Int, inset: CGFloat = 0, replaceFirstWithShift: Bool = false) -> (CGFloat, CGFloat) {
             let (l, r) = G.halves(chars)
             for (i, ch) in l.enumerated() {
-                add(.character(ch), row: row, x: left + inset + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
+                if replaceFirstWithShift, i == 0 {
+                    add(.shift, row: row, x: left + inset + CGFloat(i) * p, w: G.keyWidth, label: "shift", rightHalf: false)
+                } else {
+                    add(.character(ch), row: row, x: left + inset + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
+                }
             }
             let rStart = right - inset - CGFloat(r.count) * p + G.gap
             for (i, ch) in r.enumerated() {
@@ -61,13 +66,14 @@ extension KeyboardLayout {
         // by half the difference in keys, as the unsplit keyboard centres it, so every row's
         // right half is the same distance from where it would join its left half
         // (`SplitGeometry.Join`) and the decoders read the halves as one keyboard. Rows of one
-        // length make a straight grid (Dvorak's ten, ten and ten); QWERTY's ten, nine and seven
-        // step in half a key and a key and a half, as on Apple's split keyboard. The 123 and #+=
-        // pages, which no decoder reads, keep every row at the sides: a grid.
+        // length make a straight grid (Dvorak's ten, ten and ten, with shift taking row 3's
+        // leading `;` slot); QWERTY's ten, nine and seven step in half a key and a key and a
+        // half, as on Apple's split keyboard. The 123 and #+= pages, which no decoder reads, keep
+        // every row at the sides: a grid.
         let longest = rows.map(\.count).max() ?? 0
         let edges = rows.indices.map { row in
             let inset = layer == .letters ? CGFloat(longest - rows[row].count) / 2 * p : 0
-            return addRow(rows[row], row: row, inset: inset)
+            return addRow(rows[row], row: row, inset: inset, replaceFirstWithShift: shiftOnRow3 && row == 2)
         }
         let (leftEdge, rightEdge) = edges[0]
 
@@ -79,8 +85,8 @@ extension KeyboardLayout {
         let innerRightStart = right - 5 * p + G.gap
 
         // Row 4, left half: the page key, the globe, shift (on the 123 pages, their own page
-        // key), one key wide, and a space bar to the inner end. Shift follows the globe, which comes
-        // with the phone's keyboard setup, and stays put across languages, layouts, pages and fields.
+        // key), one key wide, and a space bar to the inner end. On Dvorak's letters page shift
+        // takes row 3's leading `;` slot, so row 4 omits it and the left space bar takes its width.
         var x = left
         let switchKind: KeyKind = layer == .letters ? .layerSwitch(.numbers) : .layerSwitch(.letters)
         add(switchKind, row: 3, x: x, w: G.layerSwitchWidth, label: layer == .letters ? "123" : language.lettersKeyLabel, rightHalf: false)
@@ -89,12 +95,14 @@ extension KeyboardLayout {
             add(.globe, row: 3, x: x, w: G.smallKeyWidth, label: "globe", rightHalf: false)
             x += G.smallKeyWidth + G.gap
         }
-        switch layer {
-        case .letters: add(.shift, row: 3, x: x, w: G.keyWidth, label: "shift", rightHalf: false)
-        case .numbers: add(.layerSwitch(.symbols), row: 3, x: x, w: G.keyWidth, label: "#+=", rightHalf: false)
-        case .symbols: add(.layerSwitch(.numbers), row: 3, x: x, w: G.keyWidth, label: "123", rightHalf: false)
+        if !shiftOnRow3 {
+            switch layer {
+            case .letters: add(.shift, row: 3, x: x, w: G.keyWidth, label: "shift", rightHalf: false)
+            case .numbers: add(.layerSwitch(.symbols), row: 3, x: x, w: G.keyWidth, label: "#+=", rightHalf: false)
+            case .symbols: add(.layerSwitch(.numbers), row: 3, x: x, w: G.keyWidth, label: "123", rightHalf: false)
+            }
+            x += G.keyWidth + G.gap
         }
-        x += G.keyWidth + G.gap
         add(.space, row: 3, x: x, w: innerLeftEnd - x, label: "space", rightHalf: false)
 
         // Right half: a space bar from the inner end, the field's extras the page doesn't already
@@ -103,7 +111,7 @@ extension KeyboardLayout {
         // Delete and return keep their places; the space bar keeps at least a key's width, and
         // where the extras and Hex would leave it less (a URL or email field), they narrow alike.
         let deleteX = right - G.returnWidth - G.gap - G.keyWidth
-        let onPage = Set(rows.joined().map(KeyKind.character))
+        let onPage = Set(drawn.filter { (0..<3).contains($0.row) }.map(\.kind))
         var between = field.keysRightOfSpace(width: G.smallKeyWidth).filter { !onPage.contains($0.0) }
         if !placement.isInStrip {
             between.append((.hex, G.smallKeyWidth, "hex"))

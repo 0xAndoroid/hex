@@ -533,7 +533,13 @@ final class KeyboardLayoutTests: XCTestCase {
         for layout in everyPortraitLayout() + landscapeLayouts() + duoLayouts() {
             let bounds = CGRect(x: 0, y: 0, width: layout.width, height: layout.totalHeight).insetBy(dx: -0.001, dy: -0.001)
             for key in layout.keys {
-                XCTAssertTrue(key.hitFrame.insetBy(dx: -0.001, dy: -0.001).contains(key.frame), "\(describe(layout)) \(key.label)")
+                if key.kind == .emoji, key.row == 3, layout.metrics.keyHeight >= 40 {
+                    // Apple's upright emoji key takes only the middle of its keycap (6 pt in on
+                    // each side, 7.5 pt down from its top).
+                    XCTAssertTrue(key.frame.minX < key.hitFrame.minX && key.hitFrame.maxX < key.frame.maxX, "\(describe(layout)) emoji")
+                } else {
+                    XCTAssertTrue(key.hitFrame.insetBy(dx: -0.001, dy: -0.001).contains(key.frame), "\(describe(layout)) \(key.label)")
+                }
                 XCTAssertTrue(bounds.contains(key.frame), "\(describe(layout)) \(key.label)")
                 XCTAssertGreaterThan(key.frame.width, KeyboardLayout.narrowestKey, "\(describe(layout)) \(key.label)")
             }
@@ -967,30 +973,40 @@ final class KeyboardLayoutTests: XCTestCase {
                     }
                     let dvorak = layout(.dvorak), qwerty = layout(.qwerty)
                     let label = describe(dvorak) + " emoji=\(emoji) joins=\(joins)"
+                    let duo = posture.putsShiftAndDeleteOnBottomRow
                     XCTAssertFalse(dvorak.isSplit, label)
                     XCTAssertEqual(letters(dvorak, row: 0).joined(), "',.pyfgcrl", label)
                     XCTAssertEqual(letters(dvorak, row: 1).joined(), "aoeuidhtns", label)
-                    XCTAssertEqual(letters(dvorak, row: 2).joined(), ";qjkxbmwvz", label)
+                    XCTAssertEqual(letters(dvorak, row: 2).joined(), duo ? "qjkxbmwvz" : ";qjkxbmwvz", label)
                     let columns = qwerty.keys.filter { $0.row == 0 && $0.character != nil }.map { $0.frame.minX...$0.frame.maxX }
-                    // On the Duo shift and delete are row 4's, and row 3 is on row 1's columns too: a grid.
-                    let duo = posture.putsShiftAndDeleteOnBottomRow
-                    for row in 0...(duo ? 2 : 1) {
+                    // On the Duo, row 3 stays on row 1's ten columns (shift takes `;`'s leading slot,
+                    // followed by q..z), delete is on row 4, and the space bar takes shift's column.
+                    for row in 0...1 {
                         let keys = dvorak.keys.filter { $0.row == row && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
                         XCTAssertEqual(keys.map { $0.frame.minX...$0.frame.maxX }, columns, "\(label): row \(row + 1) on QWERTY's row-1 columns")
                     }
                     XCTAssertEqual(dvorak.key(.delete)?.row, duo ? 3 : 2, label)
-                    XCTAssertEqual(dvorak.key(.shift)?.row, duo ? 3 : 2, label)
+                    XCTAssertEqual(dvorak.key(.shift)?.row, 2, label)
                     let shift = try XCTUnwrap(dvorak.key(.shift)).frame, delete = try XCTUnwrap(dvorak.key(.delete)).frame
                     let row3 = dvorak.keys.filter { $0.row == 2 && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
                     let gap = dvorak.metrics.gap
                     let qwertyShift = try XCTUnwrap(qwerty.key(.shift)).frame, qwertyDelete = try XCTUnwrap(qwerty.key(.delete)).frame
                     if duo {
-                        XCTAssertEqual(shift, qwertyShift, "\(label): shift where QWERTY's is")
+                        let row3All = dvorak.keys.filter { $0.row == 2 }.sorted { $0.frame.minX < $1.frame.minX }
+                        XCTAssertEqual(row3All.map { $0.frame.minX...$0.frame.maxX }, columns, "\(label): row 3 on QWERTY's row-1 columns")
+                        XCTAssertEqual(row3All.first?.kind, .shift, "\(label): shift takes ;'s leading slot")
+                        XCTAssertNil(dvorak.key(.character(";")), "\(label): ; moves off letters to the 123 page")
                         XCTAssertEqual(delete, qwertyDelete, "\(label): delete where QWERTY's is")
-                        XCTAssertEqual(dvorak.keys.filter { $0.row == 2 }.count, 10, "\(label): row 3 is its letters alone")
-                        // A URL, email or web search field's `.` is on Dvorak's row 1 already.
+                        // Row 4 keeps every non-space key where QWERTY has it (minus shift), and
+                        // the space bar starts where QWERTY's shift started, widening by one column.
+                        let dvorakSpace = try XCTUnwrap(dvorak.key(.space)).frame
+                        let qwertySpace = try XCTUnwrap(qwerty.key(.space)).frame
+                        XCTAssertEqual(dvorakSpace.minX, qwertyShift.minX, accuracy: 0.001, "\(label): space takes shift's slot")
                         if field == .text {
-                            XCTAssertEqual(dvorak.keys.filter { $0.row == 3 }.map(\.frame), qwerty.keys.filter { $0.row == 3 }.map(\.frame), "\(label): QWERTY's bottom row")
+                            XCTAssertEqual(dvorakSpace.maxX, qwertySpace.maxX, accuracy: 0.001, label)
+                            let dvorakOther = dvorak.keys.filter { $0.row == 3 && $0.kind != .space }.map(\.frame)
+                            let qwertyOther = qwerty.keys.filter { $0.row == 3 && $0.kind != .space && $0.kind != .shift }.map(\.frame)
+                            XCTAssertEqual(dvorakOther, qwertyOther, "\(label): every other row-4 key unchanged")
                         }
                     } else if width == 320 {
                         XCTAssertEqual(shift.minX, qwertyShift.minX, accuracy: 0.001, label)
@@ -1014,7 +1030,8 @@ final class KeyboardLayoutTests: XCTestCase {
                             "\(label): QWERTY's bottom row"
                         )
                     }
-                    for (mark, shifted) in ["'": "\"", ",": "<", ".": ">", ";": ":"] {
+                    let expectedShifted = duo ? ["'": "\"", ",": "<", ".": ">"] : ["'": "\"", ",": "<", ".": ">", ";": ":"]
+                    for (mark, shifted) in expectedShifted {
                         XCTAssertEqual(dvorak.keys.first { $0.kind == .character(mark) && $0.row < 3 }?.shifted, shifted, "\(label) \(mark)")
                     }
                     if field == .text {
@@ -1049,20 +1066,24 @@ final class KeyboardLayoutTests: XCTestCase {
         let qwerty = KeyboardLayout(width: 801, language: .english, posture: .unfoldedWide, windowInset: 75)
         let split = try XCTUnwrap(layout.split)
         func half(_ row: Int, right: Bool) -> [KeyboardKey] {
-            layout.keys.filter { $0.row == row && $0.character != nil && ($0.frame.midX > split.middle) == right }
+            layout.keys.filter { $0.row == row && ($0.frame.midX > split.middle) == right }
                 .sorted { $0.frame.minX < $1.frame.minX }
         }
-        let rows = [("',.py", "fgcrl"), ("aoeui", "dhtns"), (";qjkx", "bmwvz")]
+        let rows: [([KeyKind], [KeyKind])] = [
+            (["'", ",", ".", "p", "y"].map(KeyKind.character), ["f", "g", "c", "r", "l"].map(KeyKind.character)),
+            (["a", "o", "e", "u", "i"].map(KeyKind.character), ["d", "h", "t", "n", "s"].map(KeyKind.character)),
+            ([.shift] + ["q", "j", "k", "x"].map(KeyKind.character), ["b", "m", "w", "v", "z"].map(KeyKind.character)),
+        ]
         for (row, (left, right)) in rows.enumerated() {
-            XCTAssertEqual(half(row, right: false).compactMap(\.character).joined(), left)
-            XCTAssertEqual(half(row, right: true).compactMap(\.character).joined(), right)
+            XCTAssertEqual(half(row, right: false).map(\.kind), left)
+            XCTAssertEqual(half(row, right: true).map(\.kind), right)
             for key in half(row, right: false) + half(row, right: true) {
                 XCTAssertEqual(key.frame.width, SplitGeometry.keyWidth, accuracy: 0.001, key.label)
             }
             let inner = (try XCTUnwrap(half(row, right: false).last), try XCTUnwrap(half(row, right: true).first))
             XCTAssertLessThan(inner.0.hitFrame.maxX, inner.1.hitFrame.minX, "row \(row + 1): the middle is no key's")
         }
-        // A grid: every row's keys on row 1's columns.
+        // A grid: every row's keys on row 1's columns (shift takes ;'s leading column on row 3).
         for row in 1..<3 {
             for right in [false, true] {
                 XCTAssertEqual(half(row, right: right).map(\.frame.minX), half(0, right: right).map(\.frame.minX), "row \(row + 1)")
@@ -1070,11 +1091,20 @@ final class KeyboardLayoutTests: XCTestCase {
         }
         XCTAssertEqual(split.leftEdge, qwerty.split?.leftEdge)
         XCTAssertEqual(split.rightEdge, qwerty.split?.rightEdge)
-        XCTAssertEqual(layout.key(.shift)?.frame, qwerty.key(.shift)?.frame)
+        XCTAssertEqual(layout.key(.shift)?.row, 2)
+        XCTAssertNil(layout.key(.character(";")))
         XCTAssertEqual(layout.key(.delete)?.frame, qwerty.key(.delete)?.frame)
         XCTAssertEqual(layout.key(.delete)?.row, 3)
+        // Row 4 left half: shift leaves row 4 and the left space bar takes its width.
+        let leftSpace = try XCTUnwrap(layout.keys.first { $0.kind == .space && $0.frame.midX < split.middle })
+        let qwertyShift = try XCTUnwrap(qwerty.key(.shift))
+        XCTAssertEqual(leftSpace.frame.minX, qwertyShift.frame.minX, accuracy: 0.001)
+        XCTAssertEqual(leftSpace.frame.maxX, split.leftEdge, accuracy: 0.001)
+        XCTAssertEqual(leftSpace.frame.width, 196.9, accuracy: 0.001)
+        let withGlobe = KeyboardLayout(width: 801, showsGlobe: true, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
+        let globeLeftSpace = try XCTUnwrap(withGlobe.keys.first { $0.kind == .space && $0.frame.midX < split.middle })
+        XCTAssertEqual(globeLeftSpace.frame.width, 145.5, accuracy: 0.001)
         XCTAssertEqual(layout.key(.character("'"))?.shifted, "\"")
-        XCTAssertEqual(layout.key(.character(";"))?.shifted, ":")
         for key in layout.keys {
             XCTAssertEqual(layout.hitTest(CGPoint(x: key.frame.midX, y: key.frame.midY))?.kind, key.kind, key.label)
         }
@@ -1122,10 +1152,20 @@ final class KeyboardLayoutTests: XCTestCase {
                                 XCTAssertEqual(delete.frame, reference, label)
                                 XCTAssertEqual(delete.row, 3, label)
                                 XCTAssertEqual(layout.key(.returnKey)?.frame, referenceReturn, label)
-                                let thumb = try XCTUnwrap(layout.keys.first { $0.kind == pageKeys[layer] && $0.row == 3 }, label)
-                                XCTAssertEqual(thumb.frame, referenceShift[globe], label)
+                                let shiftOnRow3 = KeyboardLayout.duoDvorakShiftOnRow3(layer: layer, letters: letters)
                                 XCTAssertNil(layout.key(.emoji), label)
-                                XCTAssertTrue(layout.keys.filter { $0.row == 2 }.allSatisfy { $0.character != nil }, "\(label): row 3 is letters only")
+                                let row3 = layout.keys.filter { $0.row == 2 }.sorted { $0.frame.minX < $1.frame.minX }
+                                if shiftOnRow3 {
+                                    XCTAssertEqual(row3.first?.kind, .shift, "\(label): Dvorak puts shift on row 3")
+                                    XCTAssertEqual(row3.first?.frame.minX ?? -1, english.metrics.side, accuracy: 0.001, label)
+                                    XCTAssertEqual(row3.first?.frame.width ?? -1, SplitGeometry.keyWidth, accuracy: 0.001, label)
+                                    XCTAssertTrue(row3.dropFirst().allSatisfy { $0.character != nil }, label)
+                                    XCTAssertNil(layout.keys.first { $0.kind == .shift && $0.row == 3 }, label)
+                                } else {
+                                    let thumb = try XCTUnwrap(layout.keys.first { $0.kind == pageKeys[layer] && $0.row == 3 }, label)
+                                    XCTAssertEqual(thumb.frame, referenceShift[globe], label)
+                                    XCTAssertTrue(row3.allSatisfy { $0.character != nil }, "\(label): row 3 is letters only")
+                                }
                                 let row4 = layout.keys.filter { $0.row == 3 }.sorted { $0.frame.minX < $1.frame.minX }
                                 for (a, b) in zip(row4, row4.dropFirst()) {
                                     XCTAssertLessThanOrEqual(a.frame.maxX + SplitGeometry.gap, b.frame.minX + 0.001, "\(label): \(a.label) and \(b.label)")
@@ -1136,8 +1176,8 @@ final class KeyboardLayoutTests: XCTestCase {
                                     XCTAssertTrue(onLeft ? key.frame.maxX <= split.leftEdge + 0.001 : key.frame.minX >= split.rightEdge - 0.001, "\(label): \(key.label)")
                                     XCTAssertLessThanOrEqual(key.frame.maxX, layout.width - layout.metrics.side + 0.001, "\(label): \(key.label)")
                                 }
-                                // Left half: ... shift, space to the inner edge. Right half: space from
-                                // the inner edge, a field's extras and Hex, delete, return.
+                                // Left half: ... shift (omitted on Dvorak letters), space to the inner edge.
+                                // Right half: space from the inner edge, a field's extras and Hex, delete, return.
                                 let leftHalf = row4.filter { $0.frame.midX < split.middle }
                                 let rightHalf = row4.filter { $0.frame.midX > split.middle }
                                 let leftSpace = try XCTUnwrap(leftHalf.last, label)
@@ -1146,7 +1186,12 @@ final class KeyboardLayoutTests: XCTestCase {
                                 XCTAssertEqual(rightSpace.kind, .space, label)
                                 XCTAssertEqual(leftSpace.frame.maxX, englishSplit.leftEdge, accuracy: 0.001, label)
                                 XCTAssertEqual(rightSpace.frame.minX, englishSplit.rightEdge, accuracy: 0.001, label)
-                                XCTAssertEqual(thumb.frame.maxX + SplitGeometry.gap, leftSpace.frame.minX, accuracy: 0.001, label)
+                                if shiftOnRow3 {
+                                    XCTAssertEqual(leftSpace.frame.minX, try XCTUnwrap(referenceShift[globe]).minX, accuracy: 0.001, label)
+                                } else {
+                                    let thumb = try XCTUnwrap(layout.keys.first { $0.kind == pageKeys[layer] && $0.row == 3 }, label)
+                                    XCTAssertEqual(thumb.frame.maxX + SplitGeometry.gap, leftSpace.frame.minX, accuracy: 0.001, label)
+                                }
                                 XCTAssertEqual(Array(rightHalf.suffix(2).map(\.kind)), [.delete, .returnKey], label)
                                 for key in rightHalf.dropFirst().dropLast(2) {
                                     XCTAssertTrue(key.kind == .hex || key.character != nil, "\(label): \(key.label) between space and delete")
@@ -1268,9 +1313,19 @@ final class KeyboardLayoutTests: XCTestCase {
                                     let delete = try XCTUnwrap(layout.key(.delete), label)
                                     XCTAssertEqual(delete.frame, reference, label)
                                     XCTAssertEqual(delete.row, 3, label)
-                                    let thumb = try XCTUnwrap(layout.keys.first { $0.kind == pageKeys[layer] && $0.row == 3 }, label)
-                                    XCTAssertEqual(thumb.frame, referenceShift, label)
-                                    XCTAssertTrue(layout.keys.filter { $0.row == 2 }.allSatisfy { $0.character != nil }, "\(label): row 3 is its middle keys alone")
+                                    let shiftOnRow3 = KeyboardLayout.duoDvorakShiftOnRow3(layer: layer, letters: letters)
+                                    let row3 = layout.keys.filter { $0.row == 2 }.sorted { $0.frame.minX < $1.frame.minX }
+                                    if shiftOnRow3 {
+                                        XCTAssertEqual(row3.first?.kind, .shift, "\(label): Dvorak puts shift on row 3")
+                                        XCTAssertEqual(row3.first?.frame.minX ?? -1, left, accuracy: 0.001, label)
+                                        XCTAssertEqual(row3.first?.frame.width ?? -1, english.letterWidth, accuracy: 0.001, label)
+                                        XCTAssertTrue(row3.dropFirst().allSatisfy { $0.character != nil }, label)
+                                        XCTAssertNil(layout.keys.first { $0.kind == .shift && $0.row == 3 }, label)
+                                    } else {
+                                        let thumb = try XCTUnwrap(layout.keys.first { $0.kind == pageKeys[layer] && $0.row == 3 }, label)
+                                        XCTAssertEqual(thumb.frame, referenceShift, label)
+                                        XCTAssertTrue(row3.allSatisfy { $0.character != nil }, "\(label): row 3 is its middle keys alone")
+                                    }
                                     XCTAssertEqual(layout.key(.emoji) != nil, emoji && !globe, label)
                                     let row4 = layout.keys.filter { $0.row == 3 }.sorted { $0.frame.minX < $1.frame.minX }
                                     XCTAssertEqual(row4.first?.frame.minX ?? -1, left, accuracy: 0.001, label)
@@ -1279,6 +1334,10 @@ final class KeyboardLayoutTests: XCTestCase {
                                         XCTAssertEqual(b.frame.minX - a.frame.maxX, gap, accuracy: 0.001, "\(label): \(a.label) and \(b.label)")
                                     }
                                     let space = try XCTUnwrap(layout.key(.space), label)
+                                    if shiftOnRow3 {
+                                        let expectedStart = placement == .leftOfSpace ? referenceShift.minX + pitch : referenceShift.minX
+                                        XCTAssertEqual(space.frame.minX, expectedStart, accuracy: 0.001, label)
+                                    }
                                     XCTAssertGreaterThanOrEqual(space.frame.width, english.letterWidth - 0.001, label)
                                     let rows = Set(layout.keys.filter { (0..<3).contains($0.row) }.compactMap(\.character))
                                     for c in row4.compactMap(\.character) {
@@ -3496,6 +3555,24 @@ final class KeyboardLayoutTests: XCTestCase {
                 ))
             }
         }
+        // Duo Dvorak across every posture (joined and split), globe/emoji combinations and fields.
+        for (width, orientation, posture, inset, joins) in [
+            (CGFloat(452), KeyboardOrientation.portrait, KeyboardPosture.cover, CGFloat(7), false),
+            (528, .landscape, .cover, 75, false),
+            (655, .portrait, .unfoldedTall, 7, false),
+            (801, .portrait, .unfoldedWide, 75, false),
+            (801, .portrait, .unfoldedWide, 75, true),
+        ] {
+            for (globe, emoji) in [(true, true), (false, true), (false, false)] {
+                for field in fields {
+                    layouts.append(KeyboardLayout(
+                        width: width, orientation: orientation, field: field,
+                        showsGlobe: globe, showsEmoji: emoji, language: .english, letters: .dvorak,
+                        posture: posture, windowInset: inset, joinsUnfoldedKeyboard: joins
+                    ))
+                }
+            }
+        }
         return layouts
     }
 
@@ -3943,6 +4020,22 @@ final class FullKeyboardSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.object(forKey: "settings.keyboardNumberRow") as? Bool, true)
         settings.applyLaunchArguments(["HEX", FullKeyboardSettings.numberRowLaunchArgument, "off"])
         XCTAssertFalse(settings.numberRow)
+    }
+
+    /// Settings › Keyboard › Globe key is on by default, keeps its App Group key, and
+    /// `--globe-key on|off` sets it.
+    func testGlobeKeyIsOnByDefault() throws {
+        let suite = "FullKeyboardSettingsTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = FullKeyboardSettings(defaults: defaults)
+        XCTAssertTrue(settings.globeKey)
+        XCTAssertTrue(FullKeyboardSettings(defaults: nil).globeKey, "without the App Group")
+        settings.applyLaunchArguments(["HEX", FullKeyboardSettings.globeKeyLaunchArgument, "off"])
+        XCTAssertFalse(settings.globeKey)
+        XCTAssertEqual(defaults.object(forKey: "settings.keyboardGlobeKey") as? Bool, false)
+        settings.applyLaunchArguments(["HEX", FullKeyboardSettings.globeKeyLaunchArgument, "on"])
+        XCTAssertTrue(settings.globeKey)
     }
 
     /// Settings › Labs › Join the keyboard when unfolded is off by default, keeps its

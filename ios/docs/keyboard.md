@@ -641,16 +641,19 @@ on QWERTY's row-1 columns, and `; Q J K X B M W V Z`. On an iPhone row 3's ten k
 evenly between shift and delete, which keep QWERTY's keycaps, so delete is where it is on
 every other layout and page (the keys narrow instead; at 320 pt, a Display Zoom iPhone or a
 floating iPad, where that would leave 17.5 pt, the row's twelve keys share it evenly, shift
-and delete included). On the Duo, in every posture, shift and delete are row 4's (owner,
-Dec 5 2026: "On to folded duo keyboard is not in a grid ... Make it nice on folded as well",
-"Same with vertical duo"), so the three rows are one grid of ten full-width keys, row 3
-under row 1's columns (37.5 pt keys folded, where it used to be 26 pt between shift and
-delete; see Shift and delete on the Duo's bottom row). `'` `,` `.` `;` type
-`"` `<` `>` `:` with a shift you press or caps lock (auto-capitalization leaves the comma).
+and delete included). On the Duo, in every posture (folded upright and landscape, unfolded turned, and unfolded
+upright split or joined), delete is on row 4 (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`),
+and on Dvorak's letters page shift takes `;`'s leading slot on row 3 (`KeyboardLayout.duoDvorakShiftOnRow3`;
+owner, Dec 6 2026: "replace that semicolon with the shift key while keeping everything else the
+same. So the shift key just moves there, and the space bar becomes wider, and that's it"), so
+row 3 is `⇧ Q J K X B M W V Z` on the ten-column grid and the space bar takes shift's row-4
+width (`;` and `:` remain on the `123` page, reachable by tapping or sliding from `123`). `'` `,`
+`.` (and `;` on an iPhone) type `"` `<` `>` `:` with a shift you press or caps lock
+(auto-capitalization leaves the comma).
 The rows are the same in every field (a URL, email or web search field adds its own `.` to the
 bottom row; on the Duo, where row 1 has it, it doesn't), and Labs › Comma and period keys adds no
 second pair beside the space bar. Split on the Duo it is five and five, a straight grid because
-its rows are one length, `' , . P Y | F G C R L`, `A O E U I | D H T N S`, `; Q J K X | B M W V Z`, with no key
+its rows are one length, `' , . P Y | F G C R L`, `A O E U I | D H T N S`, `⇧ Q J K X | B M W V Z`, with no key
 on both halves, so the decoders join each row with its right half's first key one pitch after
 its left half's last (`SplitGeometry.Join`): F after Y, D after I, B after X. A docked iPad shows Dvorak's
 letters only, without its punctuation keys; the iPad's `,` and `.` pair keys join only a
@@ -873,32 +876,35 @@ Hex's 80 at 2.95 px per point. The unfolded postures are measured in the simulat
 
 ### Shift and delete on the Duo's bottom row
 
-On the Duo shift and delete are never on row 3 (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`;
-owner, Dec 5 2026, on build 2797: "On to folded duo keyboard is not in a grid. It's only a
-grid on unfolded split. Make it nice on folded as well", then "Same with vertical duo"), as
-on the split keyboard (below). Folded (either way up), unfolded and turned, and unfolded
-upright with Labs › Join the keyboard when unfolded, row 3 is its middle keys alone: the
-letters centred on their pitch as rows 1 and 2 are, so Dvorak's three rows of ten are one
-grid and QWERTY keeps its centred z to m (whose outer keys take the touches to the sides);
-on the 123 and #+= pages the five punctuation keys are two columns each. Row 4 stands on
-row 1's ten columns (`KeyboardLayout.duoBottomRow`): 123 (ABC on the 123 pages) on the
-first, the globe on the second, shift (on the 123 pages, #+= or 123) on the third, one
-letter wide, the space bar on the fourth to seventh, centred under the letters, delete one
-and a half columns from the eighth, and return on the last one and a half. Shift and delete
-are in one place in every language, layout, page and field. Folded and upright that is 37.5,
-37.5, 37.5, 168, 59.3 and 59.3 pt (the space bar was 211.5 pt, 123 and return 59.3); turned
-57.7 pt keys and a 248.8 pt bar. There is no room for the emoji key beside the globe, so
-these keyboards show it only where iOS shows no globe, in the globe's column (the split
-keyboard has none); with neither, 123 takes both. The globe's list still reaches Apple's Emoji
-keyboard, and emoji suggestions still show in the strip. The Hex key, where Settings ›
-Keyboard › Hex key puts it in the row, and a field's extras the rows don't already have
-(`.` `/` in a URL field, `@` `.` in an email field, `.` in web search; Dvorak's `.` is on
-row 1) each take a column from the space bar, which keeps at least one. Spatial
+On the Duo delete is never on row 3, and shift is on row 4 for every layout except Dvorak's
+letters page (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`,
+`KeyboardLayout.duoDvorakShiftOnRow3`). Folded (either way up), unfolded and turned, and
+unfolded upright with Labs › Join the keyboard when unfolded, row 3 is its middle keys alone
+(with shift taking `;`'s leading column on Dvorak's letters page, keeping its ten-column grid
+and widening row 4's space bar by one column); QWERTY keeps its centred z to m (whose outer keys
+take the touches to the sides); on the 123 and #+= pages the five punctuation keys are two
+columns each. Row 4 stands on row 1's ten columns (`KeyboardLayout.duoBottomRow`): 123 (ABC on
+the 123 pages) on the first, the globe on the second, shift (on the 123 pages, #+= or 123) on
+the third, one letter wide (omitted on Dvorak's letters page, where the space bar starts on
+column 3), the space bar through the seventh column, delete one and a half columns from the
+eighth, and return on the last one and a half. Delete is in one place in every language, layout,
+page and field, and shift is on column 3 for every non-Dvorak layout and page-switch key. Folded
+and upright that is 37.5, 37.5, 37.5, 168 (211.5 on Dvorak), 59.3 and 59.3 pt; turned 57.7 pt
+keys and a 248.8 pt bar (312.5 on Dvorak). Settings › Keyboard › Globe key (on by default,
+`settings.keyboardGlobeKey`) hides Hex's globe key everywhere when turned off (on the Duo iOS
+draws no bottom globe band of its own and sets `needsInputModeSwitchKey = true`, so Hex draws
+the globe). There is no room for the emoji key beside the globe, so these keyboards show it only
+when the globe is hidden (either by iOS or by Settings › Keyboard › Globe key), in the globe's
+column (the split keyboard has none); with neither, 123 takes both. The globe's list still
+reaches Apple's Emoji keyboard, and emoji suggestions still show in the strip. The Hex key,
+where Settings › Keyboard › Hex key puts it in the row, and a field's extras the rows don't
+already have (`.` `/` in a URL field, `@` `.` in an email field, `.` in web search; Dvorak's `.`
+is on row 1) each take a column from the space bar, which keeps at least one. Spatial
 autocorrect, swipe typing and the missed-space reading take the keys as drawn
 (`TypingDecoder.Keys`), and Dvorak's neighbouring-key columns
-(`KeyboardLanguage.keyCoordinates`) are now exact there. An iPhone and an iPad keep
-Apple's row 3. Unit tests (`KeyboardLayoutTests`, `KeyboardDuoCoverTests`,
-`FullKeyboardEngineTests`) and simulator renders; untested on a physical Duo.
+(`KeyboardLanguage.keyCoordinates`) are exact there. An iPhone and an iPad keep Apple's row 3.
+Unit tests (`KeyboardLayoutTests`, `KeyboardDuoCoverTests`, `FullKeyboardEngineTests`) and
+geometry sweeps; untested on a physical Duo.
 
 ## Number row (full keyboard, iPhone)
 
@@ -1065,14 +1071,17 @@ joined keyboards (owner, Dec 5 2026, on build 2798: "Can we get the unfolded ver
 same as the folded version?"). The two space bars meet the middle at the halves' inner ends,
 shift (on the 123 pages, `#+=` or `123`) just left of the left one and delete just right of
 the right one, beside return in the corner: the one place delete is on every layout, page and
-field there. Row 4 is 123, the globe, shift and a space bar on the left, and a space bar, the
-field's extras, the Hex key when it sits in the row, delete and return on the right. Shift
-follows the globe, which comes with the phone's keyboard setup rather than what is typed, and
-keeps its place across layouts, pages and fields. Row 4's halves are five keys wide whatever the letters, so where row 1's
-halves are six (German's, Norwegian's, Swedish's, Russian's and Ukrainian's own layouts), the
-space bars end a column short of the letters' inner ends. The split has no emoji key, so the
-left space bar keeps most of its room (88.5 pt with the globe, 139.9 pt without; the right one
-is 140.6 pt in a text field). The globe's list still reaches Apple's Emoji keyboard, if it is
+field there. On Dvorak's letters page shift moves into `;`'s leading column on row 3 (`⇧ Q J K X`),
+omitting shift from row 4 so the left space bar takes its width (145.5 pt with the globe,
+196.9 pt without; `;` and `:` stay on the 123 page). Row 4 is 123, the globe (while Settings ›
+Keyboard › Globe key is on), shift (except Dvorak letters) and a space bar on the left, and a
+space bar, the field's extras, the Hex key when it sits in the row, delete and return on the
+right. Shift follows the globe on non-Dvorak layouts and keeps its place across languages, pages
+and fields. Row 4's halves are five keys wide whatever the letters, so where row 1's halves are
+six (German's, Norwegian's, Swedish's, Russian's and Ukrainian's own layouts), the space bars
+end a column short of the letters' inner ends. The split has no emoji key, so the left space bar
+keeps most of its room (88.5 pt with the globe and 139.9 pt without on non-Dvorak; 145.5 pt and
+196.9 pt on Dvorak; the right one is 140.6 pt in a text field). The globe's list still reaches Apple's Emoji keyboard, if it is
 added; Hex's own emoji panel opens only where the Duo shows no globe (Shift and delete on the
 Duo's bottom row), and emoji suggestions still show in the strip. A field's extras the page
 already has (Dvorak's `.`, and `. / @` on the 123 page) aren't repeated, and the right space bar

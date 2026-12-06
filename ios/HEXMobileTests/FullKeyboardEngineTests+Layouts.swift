@@ -322,16 +322,18 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(target.text, "got ")
     }
 
-    /// The Duo folded draws Dvorak as a grid with shift and delete on row 4: row 3's keys type
-    /// what they show, row 4's delete deletes and its word slide takes a word, and its shift
-    /// capitalizes.
+    /// The Duo folded draws Dvorak as a grid with shift in `;`'s leading row-3 slot and delete
+    /// on row 4: row 3's keys type what they show, row 4's delete deletes and its word slide
+    /// takes a word, row 3's shift capitalizes, and `;` and `:` remain reachable on the 123 page
+    /// (both by tapping and by sliding from 123).
     func testTypesDvorakOnTheCoverGrid() throws {
         engine.posture = .cover
         engine.windowInset = 7
         engine.width = 452
         engine.letterLayout = .dvorak
         let layout = engine.layout
-        XCTAssertEqual(layout.key(.shift)?.row, 3)
+        XCTAssertEqual(layout.key(.shift)?.row, 2)
+        XCTAssertNil(layout.key(.character(";")))
         XCTAssertEqual(layout.key(.delete)?.row, 3)
         type("got go ")
         XCTAssertEqual(target.text, "got go ")
@@ -350,6 +352,53 @@ extension FullKeyboardEngineTests {
         tap(.shift)
         type("a")
         XCTAssertEqual(target.text, "got qjkxbmwvA")
+        // `;` and `:` stay reachable on the 123 page (tap or slide from 123).
+        tap(.layerSwitch(.numbers))
+        XCTAssertEqual(engine.layout.layer, .numbers)
+        tap(.character(";"))
+        tap(.character(":"))
+        tap(.layerSwitch(.letters))
+        XCTAssertEqual(target.text, "got qjkxbmwvA;:")
+        // Slide from 123 onto `;` types it and returns straight to Dvorak letters.
+        let switchPoint = point(.layerSwitch(.numbers))
+        engine.touchBegan(id: 9, at: switchPoint)
+        XCTAssertEqual(engine.layout.layer, .numbers)
+        let semiPoint = point(.character(";"))
+        engine.touchMoved(id: 9, to: semiPoint)
+        engine.touchEnded(id: 9, at: semiPoint)
+        XCTAssertEqual(engine.layout.layer, .letters)
+        XCTAssertEqual(target.text, "got qjkxbmwvA;:;")
+    }
+
+    /// Settings › Keyboard › Globe key hides Hex's globe button when off, even where iOS asks
+    /// for one (`needsGlobeKey = true`), and gives its room back to the Duo split space bar.
+    func testGlobeKeySettingHidesTheGlobeInFullKeyboardView() throws {
+        let settings = FullKeyboardSettings()
+        let wasOn = settings.globeKey
+        settings.globeKey = true
+        defer { settings.globeKey = wasOn }
+
+        let model = KeyboardViewModel()
+        model.needsGlobeKey = true
+        let view = FullKeyboardView(model: model, target: target)
+        view.engine.posture = .unfoldedWide
+        view.engine.windowInset = 75
+        view.engine.letterLayout = .dvorak
+        view.frame = CGRect(x: 0, y: 0, width: 801, height: KeyboardLayout.height(for: .portrait, posture: .unfoldedWide))
+        view.syncSettings()
+        view.layoutIfNeeded()
+        let split = try XCTUnwrap(view.engine.layout.split)
+        XCTAssertNotNil(view.engine.layout.key(.globe))
+        XCTAssertFalse(view.globeButton.isHidden)
+        let withGlobeBar = try XCTUnwrap(view.engine.layout.keys.first { $0.kind == .space && $0.frame.midX < split.middle }).frame.width
+
+        settings.globeKey = false
+        view.syncSettings()
+        view.layoutIfNeeded()
+        XCTAssertNil(view.engine.layout.key(.globe))
+        XCTAssertTrue(view.globeButton.isHidden)
+        let withoutGlobeBar = try XCTUnwrap(view.engine.layout.keys.first { $0.kind == .space && $0.frame.midX < split.middle }).frame.width
+        XCTAssertEqual(withoutGlobeBar - withGlobeBar, SplitGeometry.smallKeyWidth + SplitGeometry.gap, accuracy: 0.001)
     }
 
     /// A swipe across all three of the folded Duo's Dvorak rows reads its word.
