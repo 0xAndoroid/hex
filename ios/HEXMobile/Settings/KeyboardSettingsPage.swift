@@ -223,6 +223,14 @@ struct KeyboardSettingsPage: View {
                         )
                     }
                 }
+
+                SettingsDivider()
+
+                SettingsToggleRow(
+                    title: String(localized: "Globe key"),
+                    detail: String(localized: "Shows the switch-keyboard key when iOS doesn't draw one"),
+                    isOn: binding(\.globeKey)
+                )
             }
 
             // Typing: autocorrect, swipe, vocabulary.

@@ -123,6 +123,7 @@ extension FullKeyboardView {
             syncNumberRow()
             syncJoinsUnfoldedKeyboard()
             syncCommaPeriodKeys()
+            syncGlobe()
             refreshEmojiKey()
             let wantsAutocorrect = kbSettings.autocorrect
             if engine.autocorrect.isEnabled != wantsAutocorrect {

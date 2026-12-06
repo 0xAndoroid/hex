@@ -1001,7 +1001,8 @@ nonisolated enum KeyboardLetterLayout: String, CaseIterable, Sendable {
     case azerty
     /// The standard Dvorak rows (English): ' , . P Y F G C R L, A O E U I D H T N S and
     /// ; Q J K X B M W V Z. On an iPhone row 3 sits between shift and delete, which stay where
-    /// QWERTY's are; on the Duo, whose shift and delete are row 4's, the rows are a grid.
+    /// QWERTY's are; on the Duo, shift takes `;`'s leading slot on row 3 (with `;` and `:` on
+    /// the 123 page) and delete is row 4's, keeping the three rows a ten-column grid.
     case dvorak
 
     /// What the letters page's punctuation keys type with a shift you press or caps lock (never

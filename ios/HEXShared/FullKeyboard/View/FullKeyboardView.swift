@@ -439,11 +439,13 @@ final class FullKeyboardView: UIView {
     /// The posture as the keyboard's window shows it now; nil on the Duo before it has one.
     var currentPosture: KeyboardPosture? { KeyboardPosture.current(in: window) }
 
-    /// Hex's globe key where iOS asks for one, except floating on an iPad: iPadOS draws its own
-    /// globe in the band under a floating keyboard.
-    private func syncGlobe() {
-        let globe = model.needsGlobeKey && engine.pad != .floating
+    /// Hex's globe key where iOS asks for one and Settings › Keyboard › Globe key is on, except
+    /// floating on an iPad: iPadOS draws its own globe in the band under a floating keyboard.
+    func syncGlobe() {
+        let globe = model.needsGlobeKey && engine.pad != .floating && FullKeyboardSettings().globeKey
         guard engine.showsGlobe != globe else { return }
+        plane.cancelAllTouches()
+        dismissStyleMenu()
         engine.showsGlobe = globe
         setNeedsLayout()
     }
