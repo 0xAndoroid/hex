@@ -4,7 +4,7 @@ import CoreGraphics
 extension KeyboardLayout {
     /// The split keyboard: the unsplit keyboard's rows cut down the middle, each half pushed to
     /// the keyboard's side with Apple's key sizes; two space bars at row 4's inner ends, shift
-    /// (or the 123 pages' page key) left of the left one and delete right of the right one, as
+    /// left of the left one when it isn't on row 3, and delete right of the right one, as
     /// on the Duo's joined keyboards (`duoBottomRow`), delete in the one place on every layout,
     /// page and field; and touch targets that tile each half but leave the middle to no key. No
     /// emoji key: its room is the left space bar's.
@@ -23,7 +23,7 @@ extension KeyboardLayout {
         typealias G = SplitGeometry
         let rows = characterRows(for: layer, language: language, letters: letters)
         let shiftedSymbols = layer == .letters ? letters.shiftedSymbols : [:]
-        let shiftOnRow3 = Self.duoDvorakShiftOnRow3(layer: layer, letters: letters)
+        let leadingKey = Self.duoRow3LeadingKey(layer: layer, letters: letters)
         let left = inset + m.side
         let right = width - inset - m.side
         let p = G.pitch
@@ -40,20 +40,22 @@ extension KeyboardLayout {
         /// One row's halves, `inset` in from each side: the left half from the keyboard's left
         /// side, the right half up to its right side. Returns the left half's inner edge and the
         /// right half's.
-        func addRow(_ chars: [String], row: Int, inset: CGFloat = 0, replaceFirstWithShift: Bool = false) -> (CGFloat, CGFloat) {
+        func addRow(_ chars: [String], row: Int, inset: CGFloat = 0) -> (CGFloat, CGFloat) {
             let (l, r) = G.halves(chars)
-            for (i, ch) in l.enumerated() {
-                if replaceFirstWithShift, i == 0 {
-                    add(.shift, row: row, x: left + inset + CGFloat(i) * p, w: G.keyWidth, label: "shift", rightHalf: false)
-                } else {
-                    add(.character(ch), row: row, x: left + inset + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
-                }
+            let rowLeadingKey = row == 2 ? leadingKey : nil
+            let leftChars = rowLeadingKey?.kind == .shift ? l.dropFirst() : l[...]
+            let firstCharColumn = rowLeadingKey == nil ? 0 : 1
+            if let key = rowLeadingKey {
+                add(key.kind, row: row, x: left + inset, w: G.keyWidth, label: key.label, rightHalf: false)
+            }
+            for (i, ch) in leftChars.enumerated() {
+                add(.character(ch), row: row, x: left + inset + CGFloat(i + firstCharColumn) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
             }
             let rStart = right - inset - CGFloat(r.count) * p + G.gap
             for (i, ch) in r.enumerated() {
                 add(.character(ch), row: row, x: rStart + CGFloat(i) * p, w: G.keyWidth, label: ch, rightHalf: true, shifted: shiftedSymbols[ch])
             }
-            return (left + inset + CGFloat(l.count) * p - G.gap, rStart)
+            return (left + inset + CGFloat(leftChars.count + firstCharColumn) * p - G.gap, rStart)
         }
 
         // The number row: 1 to 5 and 6 to 0 over row 1's halves.
@@ -73,7 +75,7 @@ extension KeyboardLayout {
         let longest = rows.map(\.count).max() ?? 0
         let edges = rows.indices.map { row in
             let inset = layer == .letters ? CGFloat(longest - rows[row].count) / 2 * p : 0
-            return addRow(rows[row], row: row, inset: inset, replaceFirstWithShift: shiftOnRow3 && row == 2)
+            return addRow(rows[row], row: row, inset: inset)
         }
         let (leftEdge, rightEdge) = edges[0]
 
@@ -84,9 +86,7 @@ extension KeyboardLayout {
         let innerLeftEnd = left + 5 * p - G.gap
         let innerRightStart = right - 5 * p + G.gap
 
-        // Row 4, left half: the page key, the globe, shift (on the 123 pages, their own page
-        // key), one key wide, and a space bar to the inner end. On Dvorak's letters page shift
-        // takes row 3's leading `;` slot, so row 4 omits it and the left space bar takes its width.
+        // Row 4, left half: the page key, the globe, shift if it isn't on row 3, then space.
         var x = left
         let switchKind: KeyKind = layer == .letters ? .layerSwitch(.numbers) : .layerSwitch(.letters)
         add(switchKind, row: 3, x: x, w: G.layerSwitchWidth, label: layer == .letters ? "123" : language.lettersKeyLabel, rightHalf: false)
@@ -95,12 +95,8 @@ extension KeyboardLayout {
             add(.globe, row: 3, x: x, w: G.smallKeyWidth, label: "globe", rightHalf: false)
             x += G.smallKeyWidth + G.gap
         }
-        if !shiftOnRow3 {
-            switch layer {
-            case .letters: add(.shift, row: 3, x: x, w: G.keyWidth, label: "shift", rightHalf: false)
-            case .numbers: add(.layerSwitch(.symbols), row: 3, x: x, w: G.keyWidth, label: "#+=", rightHalf: false)
-            case .symbols: add(.layerSwitch(.numbers), row: 3, x: x, w: G.keyWidth, label: "123", rightHalf: false)
-            }
+        if leadingKey == nil {
+            add(.shift, row: 3, x: x, w: G.keyWidth, label: "shift", rightHalf: false)
             x += G.keyWidth + G.gap
         }
         add(.space, row: 3, x: x, w: innerLeftEnd - x, label: "space", rightHalf: false)

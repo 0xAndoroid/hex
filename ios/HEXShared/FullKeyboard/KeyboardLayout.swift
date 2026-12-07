@@ -170,8 +170,8 @@ nonisolated enum KeyboardPosture: Equatable, Sendable {
     var splitsKeyboard: Bool { self == .unfoldedWide }
 
     /// On the Duo shift and delete leave Apple's row 3 for row 4 in every posture (`duoBottomRow`,
-    /// `buildSplitKeys`), except Dvorak's letters page, where shift takes `;`'s slot at the
-    /// leading end of row 3 and gives its row-4 room to the space bar (`duoDvorakShiftOnRow3`).
+    /// `buildSplitKeys`), except that Dvorak's shift and the 123/#+= toggle lead row 3 and
+    /// give their row-4 room to the space bar (`duoRow3LeadingKey`).
     /// Delete keeps one place on every layout, page and field; an iPhone and an iPad keep Apple's
     /// row 3.
     var putsShiftAndDeleteOnBottomRow: Bool { self != .phone }
@@ -955,17 +955,16 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         }
     }
 
-    /// On the Duo, Dvorak's letters page replaces row 3's leading `;` with shift (where shift
-    /// usually sits) and gives shift's row-4 width to the space bar; `;` and `:` stay on the 123
-    /// page. Applies to every Duo posture (joined and split); non-Dvorak layouts and the 123/#+=
-    /// pages keep shift/page-switch on row 4.
-    static func duoDvorakShiftOnRow3(layer: KeyboardLayer, letters: KeyboardLetterLayout) -> Bool {
-        layer == .letters && letters == .dvorak
+    static func duoRow3LeadingKey(layer: KeyboardLayer, letters: KeyboardLetterLayout) -> (kind: KeyKind, label: String)? {
+        switch layer {
+        case .letters: letters == .dvorak ? (.shift, "shift") : nil
+        case .numbers: (.layerSwitch(.symbols), "#+=")
+        case .symbols: (.layerSwitch(.numbers), "123")
+        }
     }
 
     /// `shiftAndDeleteOnBottomRow` is the Duo (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`):
-    /// row 3 is its middle keys alone (with shift taking `;`'s leading column on Dvorak letters)
-    /// and row 4 is `duoBottomRow`. `commaPeriodKeys` is Settings › Labs › Comma and period keys,
+    /// row 4 is `duoBottomRow`. `commaPeriodKeys` is Settings › Labs › Comma and period keys,
     /// already narrowed to the letters page in a text field on an iPhone.
     private static func buildKeys(
         width: CGFloat,
@@ -1004,7 +1003,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             drawn.append((kind, row, CGRect(x: x, y: rowY(row), width: w, height: h), label, shifted))
         }
 
-        func addCharacters(_ chars: [String], row: Int, startX: CGFloat, keyWidth: CGFloat) {
+        func addCharacters(_ chars: some Collection<String>, row: Int, startX: CGFloat, keyWidth: CGFloat) {
             var x = startX
             for ch in chars {
                 add(.character(ch), row: row, x: x, w: keyWidth, label: ch, shifted: shiftedSymbols[ch])
@@ -1029,30 +1028,23 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             addCharacters(chars, row: row, startX: centredStart(count: chars.count, keyWidth: lw), keyWidth: lw)
         }
 
-        // Row 3. On the Duo, its middle keys alone: shift and delete are row 4's (`duoBottomRow`),
-        // except on Dvorak's letters page where shift takes `;`'s leading slot on row 3 so the
-        // grid keeps ten full-width columns and the space bar widens. On the 123 pages the
-        // punctuation keys are two columns each.
         let middle = rows[2]
         let count = CGFloat(middle.count)
-        let duoShiftOnRow3 = shiftAndDeleteOnBottomRow && Self.duoDvorakShiftOnRow3(layer: layer, letters: letters)
+        let duoLeadingKey = Self.duoRow3LeadingKey(layer: layer, letters: letters)
         if shiftAndDeleteOnBottomRow {
-            if layer == .letters {
-                if duoShiftOnRow3 {
-                    var x = centredStart(count: middle.count, keyWidth: lw)
-                    for (i, ch) in middle.enumerated() {
-                        if i == 0 {
-                            add(.shift, row: 2, x: x, w: lw, label: "shift")
-                        } else {
-                            add(.character(ch), row: 2, x: x, w: lw, label: ch, shifted: shiftedSymbols[ch])
-                        }
-                        x += lw + m.gap
-                    }
+            let startX = layer == .letters ? centredStart(count: middle.count, keyWidth: lw) : left
+            if let leadingKey = duoLeadingKey {
+                let pitch = lw + m.gap
+                add(leadingKey.kind, row: 2, x: startX, w: lw, label: leadingKey.label)
+                if layer == .letters {
+                    addCharacters(middle.dropFirst(), row: 2, startX: startX + pitch, keyWidth: lw)
                 } else {
-                    addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
+                    // Share the period's two columns with the toggle so the other keys stay put.
+                    add(.character(middle[0]), row: 2, x: left + pitch, w: lw, label: middle[0])
+                    addCharacters(middle.dropFirst(), row: 2, startX: left + 2 * pitch, keyWidth: 2 * pitch - m.gap)
                 }
             } else {
-                addCharacters(middle, row: 2, startX: left, keyWidth: 10 / count * (referenceW + m.gap) - m.gap)
+                addCharacters(middle, row: 2, startX: startX, keyWidth: lw)
             }
         } else {
             // Elsewhere Apple's: shift (or the symbol-page switch), the middle keys, delete. A letter
@@ -1130,7 +1122,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             for key in duoBottomRow(
                 layer: layer, field: layoutField, showsGlobe: showsGlobe, showsEmoji: showsEmoji,
                 hexPlacement: placement, lettersLabel: language.lettersKeyLabel, onPage: onPage,
-                shiftOnRow3: duoShiftOnRow3,
+                shiftOnBottomRow: duoLeadingKey == nil,
                 left: left, right: right, pitch: referenceW + m.gap, gap: m.gap
             ) {
                 add(key.kind, row: 3, x: key.x, w: key.width, label: key.label)
