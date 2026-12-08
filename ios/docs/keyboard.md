@@ -1081,8 +1081,9 @@ Hex's 80 at 2.95 px per point. The unfolded postures are measured in the simulat
 
 On the Duo delete stays on row 4. Shift is there on all letters layouts except Dvorak, where
 it takes `;`'s leading slot on row 3. On the 123 and #+= pages, the key that switches between
-those pages uses the same leading slot in every posture. On the joined keyboard it shares the
-period's former two-column space; the other punctuation keys remain two columns wide.
+those pages uses the same leading slot in every posture. On the joined keyboard every key on
+row 3 (the toggle and all five punctuation keys) shares the row equally, so `.` keeps full size
+alongside its neighbours (owner, Dec 8 2026).
 Row 4 stands on row 1's ten columns (`KeyboardLayout.duoBottomRow`): 123 (ABC on the 123 and
 #+= pages), the globe, one column for shift if it is on row 4, space through the seventh
 column, then delete and return (one and a half columns each). Where shift or the page toggle

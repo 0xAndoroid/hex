@@ -1183,6 +1183,9 @@ final class KeyboardLayoutTests: XCTestCase {
                                     if layer != .letters {
                                         let punctuation = KeyboardLayout.characterRows(for: layer, language: language)[2]
                                         XCTAssertEqual(row3.compactMap(\.character), Array(punctuation.prefix(3)) + Array(punctuation.suffix(3)), label)
+                                        for key in row3 {
+                                            XCTAssertEqual(key.frame.width, SplitGeometry.keyWidth, accuracy: 0.001, label)
+                                        }
                                     }
                                 } else {
                                     XCTAssertEqual(control.row, 3, label)
@@ -1338,10 +1341,19 @@ final class KeyboardLayoutTests: XCTestCase {
                                     if hasLeadingKey {
                                         XCTAssertEqual(row3.first, control, label)
                                         XCTAssertEqual(control.frame.minX, left, accuracy: 0.001, label)
-                                        XCTAssertEqual(control.frame.width, english.letterWidth, accuracy: 0.001, label)
                                         XCTAssertEqual(layout.keys.filter { $0.kind == control.kind }.count, 1, label)
-                                        if layer != .letters {
+                                        if layer == .letters {
+                                            XCTAssertEqual(control.frame.width, english.letterWidth, accuracy: 0.001, label)
+                                        } else {
                                             XCTAssertEqual(row3.compactMap(\.character), KeyboardLayout.characterRows(for: layer, language: language)[2], label)
+                                            let expectedWidth = (width - 2 * left - CGFloat(row3.count - 1) * gap) / CGFloat(row3.count)
+                                            XCTAssertEqual(row3.last?.frame.maxX ?? -1, width - left, accuracy: 0.001, label)
+                                            for key in row3 {
+                                                XCTAssertEqual(key.frame.width, expectedWidth, accuracy: 0.001, "\(label): \(key.label) equal row-3 width")
+                                            }
+                                            for (a, b) in zip(row3, row3.dropFirst()) {
+                                                XCTAssertEqual(b.frame.minX - a.frame.maxX, gap, accuracy: 0.001, "\(label): \(a.label) and \(b.label)")
+                                            }
                                         }
                                     } else {
                                         XCTAssertEqual(control.row, 3, label)

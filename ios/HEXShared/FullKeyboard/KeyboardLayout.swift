@@ -1021,14 +1021,17 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         if shiftAndDeleteOnBottomRow {
             let startX = layer == .letters ? centredStart(count: middle.count, keyWidth: lw) : left
             if let leadingKey = duoLeadingKey {
-                let pitch = lw + m.gap
-                add(leadingKey.kind, row: 2, x: startX, w: lw, label: leadingKey.label)
                 if layer == .letters {
+                    let pitch = lw + m.gap
+                    add(leadingKey.kind, row: 2, x: startX, w: lw, label: leadingKey.label)
                     addCharacters(middle.dropFirst(), row: 2, startX: startX + pitch, keyWidth: lw)
                 } else {
-                    // Share the period's two columns with the toggle so the other keys stay put.
-                    add(.character(middle[0]), row: 2, x: left + pitch, w: lw, label: middle[0])
-                    addCharacters(middle.dropFirst(), row: 2, startX: left + 2 * pitch, keyWidth: 2 * pitch - m.gap)
+                    // Every key on the 123/#+= punctuation row (toggle included) shares the row
+                    // equally so period keeps full size alongside its neighbours.
+                    let rowCount = CGFloat(middle.count + 1)
+                    let keyW = (right - left - (rowCount - 1) * m.gap) / rowCount
+                    add(leadingKey.kind, row: 2, x: left, w: keyW, label: leadingKey.label)
+                    addCharacters(middle, row: 2, startX: left + keyW + m.gap, keyWidth: keyW)
                 }
             } else {
                 addCharacters(middle, row: 2, startX: startX, keyWidth: lw)
