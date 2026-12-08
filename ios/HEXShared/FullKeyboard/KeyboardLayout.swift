@@ -740,7 +740,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     static let narrowestKey: CGFloat = 20
 
     /// Settings › Keyboard › Number row's band is above row 1 (`KeyboardMetrics.numberRowHeight`);
-    /// its digits show on every page but 123 (`drawsNumberRow`).
+    /// it holds 1 to 0, or symbols on the 123 page (`numberRowKeys`).
     var hasNumberRow: Bool { metrics.numberRowHeight > 0 }
 
     /// The Hex key sits at the strip's leading (left) end, so what grows from it or points at
@@ -755,19 +755,6 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         numberRow: Bool = false
     ) -> CGFloat {
         KeyboardMetrics.for(orientation, posture: posture, phoneSize: phoneSize, pad: pad, numberRow: numberRow).totalHeight
-    }
-
-    /// `KeyboardKey.row` for Settings › Keyboard › Number row's digits (row 1 is 0, the strip's
-    /// Hex key -1).
-    static let numberRowIndex = -2
-    static let numberRowDigits = "1234567890".map(String.init)
-
-    /// Whether this page draws the number row: wherever its band is, but on the 123 page, whose
-    /// row 1 is the same digits in the same columns. Its band stays there, so the keyboard
-    /// keeps its height, and row 1's touch targets reach up through it: a tap where a digit was
-    /// types that digit.
-    static func drawsNumberRow(_ metrics: KeyboardMetrics, layer: KeyboardLayer) -> Bool {
-        metrics.numberRowHeight > 0 && layer != .numbers
     }
 
     var totalHeight: CGFloat { metrics.totalHeight }
@@ -1016,10 +1003,10 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             return inset + (innerWidth - total) / 2
         }
 
-        // The number row: 1 to 0 on the 123 page's digit columns, whatever the letters.
-        let numberRow = drawsNumberRow(m, layer: layer)
+        // The number row on the 123 page's digit columns, whatever the letters.
+        let numberRow = drawsNumberRow(m)
         if numberRow {
-            addCharacters(numberRowDigits, row: numberRowIndex, startX: centredStart(count: 10, keyWidth: referenceW), keyWidth: referenceW)
+            addCharacters(numberRowKeys(for: layer, language: language), row: numberRowIndex, startX: centredStart(count: 10, keyWidth: referenceW), keyWidth: referenceW)
         }
 
         // Rows 1 and 2.
@@ -1181,7 +1168,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 x += referenceW + m.gap
             }
             var spaceEnd = returnStart - m.gap
-            if field == .webSearch {
+            if layoutField == .webSearch {
                 spaceEnd -= pitch
                 add(.character("."), row: 3, x: spaceEnd + m.gap, w: referenceW, label: ".")
             }

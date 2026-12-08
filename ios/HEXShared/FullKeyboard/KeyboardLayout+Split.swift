@@ -58,10 +58,10 @@ extension KeyboardLayout {
             return (left + inset + CGFloat(leftChars.count + firstCharColumn) * p - G.gap, rStart)
         }
 
-        // The number row: 1 to 5 and 6 to 0 over row 1's halves.
-        let numberRow = drawsNumberRow(m, layer: layer)
+        // The number row over row 1's halves: 1 to 5 and 6 to 0 (the 123 page's symbols alike).
+        let numberRow = drawsNumberRow(m)
         if numberRow {
-            _ = addRow(numberRowDigits, row: numberRowIndex)
+            _ = addRow(numberRowKeys(for: layer, language: language), row: numberRowIndex)
         }
 
         // Rows 1 to 3. On the letters page a row shorter than the longest sits in from each side
@@ -154,13 +154,7 @@ extension KeyboardLayout {
             }
         }
         if placement.isInStrip {
-            let height = m.stripPillHeight
-            let hexWidth: CGFloat = 44
-            let hx = placement == .stripLeading ? left : right - hexWidth
-            let frame = CGRect(x: hx, y: m.stripTop + m.stripInset, width: hexWidth, height: height)
-            let target = frame.insetBy(dx: -4, dy: -4)
-            let hitFrame = CGRect(x: target.minX, y: target.minY, width: target.width, height: top - target.minY)
-            keys.append(KeyboardKey(kind: .hex, row: -1, frame: frame, hitFrame: hitFrame, label: "hex"))
+            keys.append(stripHexKey(width: width, metrics: m, inset: inset, placement: placement))
         }
         let joins = edges.enumerated().map { row, ends in
             let (l, r) = G.halves(rows[row])
