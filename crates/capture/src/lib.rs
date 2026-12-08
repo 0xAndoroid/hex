@@ -10,6 +10,7 @@ pub mod audio;
 pub mod autocrop;
 pub mod ax;
 pub mod capture;
+pub mod contact_sheet;
 pub mod handoff;
 #[cfg_attr(target_os = "windows", path = "win/helper.rs")]
 #[cfg_attr(target_os = "linux", path = "linux/helper.rs")]
@@ -40,3 +41,13 @@ pub use handoff::{
     EngineConfig, enable_scrawl_host_defaults, engine_config_from_scrawl, parse_scrawl_config,
 };
 pub use log::{Sink, enable_file_log, scrawl_log, set_sink, set_sink_if_unset, start_metric};
+
+/// Optional single host overlay window ID (non-zero) explicitly allowed in
+/// capture even when own overlays are otherwise excluded (e.g. annotating Hex's
+/// screenshot editor).
+pub static ALLOWED_OWN_WINDOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Allows or clears a single host overlay window in recordings.
+pub fn set_allowed_own_window(window: Option<u32>) {
+    ALLOWED_OWN_WINDOW.store(window.unwrap_or(0), std::sync::atomic::Ordering::Release);
+}
