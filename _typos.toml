@@ -1,4 +1,49 @@
 # Tests type misspellings on purpose ("teh", "HELO") and the docs quote other languages' words.
+# The fork changes only ios/ and its own tooling; the rest is upstream's (other languages' UI
+# strings, its identifiers) and is not checked here, nor are the keyboard's word lists.
+[files]
+extend-exclude = [
+    "/.cargo/",
+    "/.github/",
+    "/.hivemind.toml",
+    "/AGENTS.md",
+    "/Cargo.lock",
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/ROADMAP.md",
+    "/SECURITY.md",
+    "/THIRD_PARTY_NOTICES.md",
+    "/android/",
+    "/app/",
+    "/assets/",
+    "/build.rs",
+    "/clippy.toml",
+    "/crates/",
+    "/design/",
+    "/docs/",
+    "/flake.lock",
+    "/flake.nix",
+    "/glama.json",
+    "/macos/",
+    "/native/",
+    "/nix/",
+    "/packaging/",
+    "/perf/",
+    "/resources/",
+    "/sdk/",
+    "/server.json",
+    "/site/",
+    "/skills/",
+    "/src/",
+    "/strobe.json",
+    "/tests/",
+    "/tools/",
+    "/ios/HEXKeyboard/TypingModel/",
+    "/ios/HEXShared/FullKeyboard/Emoji/emoji-index-*.txt",
+    "/ios/HEXShared/FullKeyboard/never-suggest.tsv",
+]
+
 [default]
 extend-ignore-re = ['let typoPool = \[[^\]]*\]']
 
@@ -22,3 +67,9 @@ definitly = "definitly"
 recieve = "recieve"
 independant = "independant"
 irrelivant = "irrelivant"
+caf = "caf"
+anc = "anc"
+hel = "hel"
+tre = "tre"
+som = "som"
+ody = "ody"

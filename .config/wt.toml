@@ -1,0 +1,7 @@
+# `wt hook pre-merge -y` runs these on the commit about to land (`wt -y land <sha>` runs them, then
+# pushes): lint-sized checks for the fork's no-pull-request flow.
+[[pre-merge]]
+fmt = "cargo fmt --all --check"
+
+[[pre-merge]]
+code-shape = "python3 scripts/code-shape.py --check"
