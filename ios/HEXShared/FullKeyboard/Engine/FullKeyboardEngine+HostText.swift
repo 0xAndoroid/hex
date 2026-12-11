@@ -198,10 +198,10 @@ extension FullKeyboardEngine {
         )
     }
 
-    /// Records what Hex's own `deleteBackward()` of `count` characters from `before` leaves.
     func rememberShadowDelete(before: String?, count: Int) {
-        let current = before ?? ""
-        let remaining = String(current.dropLast(min(current.count, max(0, count))))
+        // The host's first delete removes the selection, which isn't part of the prefix.
+        let prefixDeletes = target.selectedText?.isEmpty == false ? count - 1 : count
+        let remaining = String((before ?? "").dropLast(max(0, prefixDeletes)))
         hostShadow = HostShadowText(
             reported: textBefore,
             expected: remaining,

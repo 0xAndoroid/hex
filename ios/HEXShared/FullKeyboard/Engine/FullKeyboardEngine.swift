@@ -513,7 +513,8 @@ final class FullKeyboardEngine {
         // What the suggestion takes the place of: the word being typed, or a text
         // replacement's shortcut, which may hold digits or punctuation ("ad2").
         let before = textBefore
-        let replacing = autocorrect.textReplacement(before: before)?.typed ?? AutocorrectEngine.currentToken(in: before)
+        let replacing = suggestion.kind == .nextWord ? nil
+            : autocorrect.textReplacement(before: before)?.typed ?? AutocorrectEngine.currentToken(in: before)
         if let log = typingLog {
             let token = replacing ?? ""
             log.edit("suggestion", [

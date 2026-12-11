@@ -756,7 +756,6 @@ final class KeyboardKeyPlaneView: UIView {
         }
         swipe?.forget(id)
         let lingering = lingerKind(forEnding: id)
-        if engine.touches[id]?.key.kind == .delete { stopDeleteRepeat() }
         finishDeleteSwipe(for: id)
         typingLog?.touch(.ended, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
         engine.touchEnded(id: id, at: sample.point)
@@ -878,7 +877,6 @@ final class KeyboardKeyPlaneView: UIView {
             return
         }
         swipe?.forget(id)
-        if engine.touches[id]?.key.kind == .delete { stopDeleteRepeat() }
         finishDeleteSwipe(for: id)
         typingLog?.touch(.cancelled, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
         engine.touchCancelled(id: id)
@@ -903,6 +901,7 @@ final class KeyboardKeyPlaneView: UIView {
 
     private func finishDeleteSwipe(for id: Int) {
         guard let swipe = deleteSwipe, swipe.touchID == id else { return }
+        stopDeleteRepeat()
         swipe.finish()
         deleteSwipe = nil
     }

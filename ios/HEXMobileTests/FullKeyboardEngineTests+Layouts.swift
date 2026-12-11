@@ -321,6 +321,61 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(target.text, "got ")
     }
 
+    private func beginSplitLanguageSwipeWithDelete() throws -> (FullKeyboardView, FixtureTextTarget, CGPoint, CGPoint) {
+        let settings = LanguageSettings(defaults: defaults)
+        settings.keyboardLanguages = [.english, .spanish]
+        let field = FixtureTextTarget(text: "one two three!")
+        let view = FullKeyboardView(model: KeyboardViewModel(), target: field)
+        view.playInputClick = {}
+        view.swipeOverride = false
+        view.languageSettings = settings
+        view.engine.posture = .unfoldedWide
+        view.engine.windowInset = 75
+        view.engine.width = 801
+        view.engine.showsGlobe = true
+        let layout = view.engine.layout
+        let split = try XCTUnwrap(layout.split)
+        let space = try XCTUnwrap(layout.keys.first { $0.kind == .space && $0.frame.midX < split.middle }).frame
+        let end = CGPoint(x: space.midX - 50, y: space.midY)
+        let delete = deleteSample(view.engine).point
+        let plane = view.plane
+        plane.began(id: 1, sample: sample(CGPoint(x: space.midX, y: space.midY)))
+        plane.moved(id: 1, sample: .init(point: end, timestamp: 0.10))
+        plane.began(id: 2, sample: .init(point: delete, timestamp: 0.11))
+        return (view, field, end, delete)
+    }
+
+    func testSplitLanguageSwipeStopsAnOverlappingDeleteTap() throws {
+        let (view, field, end, delete) = try beginSplitLanguageSwipeWithDelete()
+        defer { view.plane.cancelAllTouches() }
+        view.plane.ended(id: 1, sample: .init(point: end, timestamp: 0.14))
+        view.plane.ended(id: 2, sample: .init(point: delete, timestamp: 0.18))
+        XCTAssertEqual(view.engine.language, .spanish)
+        XCTAssertEqual(field.text, "one two three")
+
+        let held = KeyboardKeyPlaneView(engine: engine)
+        defer { held.cancelAllTouches() }
+        target.insertText("hold")
+        held.began(id: 3, sample: deleteSample(engine))
+        let tick = XCTestExpectation(description: "a held Delete repeats on the same run loop")
+        engine.onEdit = { tick.fulfill() }
+        wait(for: [tick], timeout: 3)
+        XCTAssertEqual(field.text, "one two three")
+    }
+
+    func testSplitLanguageSwipeLetsDeleteSlideBackRestoreTheWord() throws {
+        let (view, field, end, delete) = try beginSplitLanguageSwipeWithDelete()
+        defer { view.plane.cancelAllTouches() }
+        let left = CGPoint(x: delete.x - view.engine.layout.letterWidth * 1.2, y: delete.y)
+        view.plane.moved(id: 2, sample: .init(point: left, timestamp: 0.13))
+        XCTAssertEqual(field.text, "one two ")
+        view.plane.ended(id: 1, sample: .init(point: end, timestamp: 0.14))
+        XCTAssertEqual(view.engine.language, .spanish)
+        view.plane.moved(id: 2, sample: .init(point: delete, timestamp: 0.17))
+        view.plane.ended(id: 2, sample: .init(point: delete, timestamp: 0.18))
+        XCTAssertEqual(field.text, "one two three")
+    }
+
     /// The Duo folded draws Dvorak as a grid with shift in `;`'s leading row-3 slot and delete
     /// on row 4: row 3's keys type what they show, row 4's delete deletes and its word slide
     /// takes a word, row 3's shift capitalizes, and `;` and `:` remain reachable on the 123 page
