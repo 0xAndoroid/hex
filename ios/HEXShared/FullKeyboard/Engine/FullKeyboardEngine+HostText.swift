@@ -185,7 +185,7 @@ extension FullKeyboardEngine {
         } else if before == nil || before?.isEmpty == true {
             nil
         } else {
-            rawLastCharacterBeforeCursor ?? before?.last
+            rawLastCharacterBeforeCursor
         }
         hostShadow = HostShadowText(
             reported: textBefore,
@@ -202,10 +202,16 @@ extension FullKeyboardEngine {
         // The host's first delete removes the selection, which isn't part of the prefix.
         let prefixDeletes = target.selectedText?.isEmpty == false ? count - 1 : count
         let remaining = String((before ?? "").dropLast(max(0, prefixDeletes)))
+        let raw = target.documentContextBeforeInput
+        let reported = raw.map(SmartPunctuation.plain)
+        var rawLast = remaining.last
+        if rawLast == "'" {
+            rawLast = reported?.hasPrefix(remaining) == true ? raw?.prefix(remaining.count).last : nil
+        }
         hostShadow = HostShadowText(
-            reported: textBefore,
+            reported: reported,
             expected: remaining,
-            rawLast: remaining.last,
+            rawLast: rawLast,
             after: target.documentContextAfterInput,
             document: target.documentIdentifier,
             until: clock() + Self.typingContextLifetime,

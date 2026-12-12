@@ -1177,7 +1177,8 @@ final class FullKeyboardEngine {
         let decodeStarted = DispatchTime.now().uptimeNanoseconds
         defer { spaceDecodeUs = Int((DispatchTime.now().uptimeNanoseconds - decodeStarted) / 1_000) }
         let before = typingContext ?? ""
-        guard let token = AutocorrectEngine.currentToken(in: before) else { return false }
+        guard let slice = AutocorrectEngine.currentTokenSlice(in: before) else { return false }
+        let token = String(slice)
         if field.takesWords, target.autocorrectionType != .no,
            let undone = autocorrect.consumeDismantledRetype(beforeInput: before) {
             typingLog?.edit("autocorrect_undo", [TypingLogField("revertedVia", .string("retype"))])
@@ -1235,19 +1236,26 @@ final class FullKeyboardEngine {
             )
         }
         guard let fix else { return false }
+        var closingQuote = ""
+        if slice.endIndex != before.endIndex {
+            guard let mark = rawLastCharacterBeforeCursor, SmartPunctuation.plain(String(mark)) == "'" else { return false }
+            closingQuote = String(mark)
+        }
         let decodeUs = Int((DispatchTime.now().uptimeNanoseconds - decodeStarted) / 1_000)
         retroactiveRepair.clearTransient()
         adaptiveLearning?.finish(token: token, corrected: fix.replacement, previousRevised: false, before: before)
-        let inserted = word + ending
-        let prefix = String(before.dropLast(fix.original.count))
+        let deleted = fix.original + closingQuote
+        let inserted = word + closingQuote + ending
+        let prefix = String(before.dropLast(deleted.count))
         ownWordEnded(nil, before: prefix)
-        let rendered = smartened(inserted, after: .some(prefix.last))
+        let rendered = smartened(word, after: .some(prefix.last)) + closingQuote
+            + smartened(ending, after: .some(closingQuote.last ?? word.last))
         rememberTypingContext(before: prefix, inserted: rendered)
         tokenTaps.removeAll()
         var fields = [
             TypingLogField("from", .string(fix.original)),
             TypingLogField("to", .string(word)),
-            TypingLogField("deleted", .string(fix.original)),
+            TypingLogField("deleted", .string(deleted)),
             TypingLogField("inserted", .string(inserted)),
         ]
         fields += correctionFeatures(from: fix.original, to: word) + forwardLMFields(before: prefix, replacement: word, sureOnly: sureOnly)
@@ -1255,14 +1263,14 @@ final class FullKeyboardEngine {
         if ending != " " { fields.append(TypingLogField("ending", .string(ending))) }
         typingLog?.edit("autocorrect", fields)
         withOwnEdit {
-            for _ in 0..<fix.original.count {
+            for _ in 0..<deleted.count {
                 target.deleteBackward()
             }
             target.insertText(rendered)
         }
         let changes: [AutocorrectEngine.AppliedCorrection.Change] = [.init(from: fix.original, to: word, language: fixLanguage)]
         learning?.record(.autocorrected, typed: fix.original, final: word, language: fixLanguage?.rawValue)
-        recordCorrection(original: fix.original, corrected: word, ending: ending, changes: changes)
+        recordCorrection(original: fix.original, corrected: word, ending: closingQuote + ending, changes: changes)
         swipedWord = nil
         return true
     }
@@ -1299,6 +1307,12 @@ final class FullKeyboardEngine {
         let afterSwipe = previousSwiped != nil
         swipedWord = nil
         let now = clock()
+        if target.selectedText?.isEmpty == false {
+            insert(" ", source: "key")
+            lastSpaceAt = now
+            typingLog?.context("space")
+            return
+        }
         if let before = suggestionSpaceBefore {
             suggestionSpaceBefore = spacePending ? before : nil
             // Swallowing types and deletes nothing, so a host that lags is read as Hex typed.

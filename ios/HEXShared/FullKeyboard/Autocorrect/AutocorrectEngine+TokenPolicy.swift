@@ -6,7 +6,12 @@ extension AutocorrectEngine {
 
     /// Extracts the active word right before the caret, returning `nil` inside URLs, handles, paths, or numbers.
     static func currentToken(in beforeInput: String?) -> String? {
-        guard let beforeInput, !beforeInput.isEmpty else { return nil }
+        guard let beforeInput else { return nil }
+        return currentTokenSlice(in: beforeInput).map(String.init)
+    }
+
+    static func currentTokenSlice(in beforeInput: String) -> Substring? {
+        guard !beforeInput.isEmpty else { return nil }
         // A word inside inline/fenced code is not prose, even after a space.
         guard beforeInput.filter({ $0 == "`" }).count.isMultiple(of: 2) else { return nil }
         let chunk = beforeInput.reversed().prefix { !$0.isWhitespace }
@@ -40,7 +45,7 @@ extension AutocorrectEngine {
                 return nil
             }
         }
-        let token = String(beforeInput[start..<end])
+        let token = beforeInput[start..<end]
         guard token.first?.isLetter == true else { return nil }
         return token
     }

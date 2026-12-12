@@ -317,10 +317,12 @@ extension FullKeyboardEngine {
 
     func rememberFinishedWord(typed: String?, taps: [CGPoint]?, space: CGPoint?) {
         guard let typed, let before = typingContext, before.last == " ",
-              let word = AutocorrectEngine.currentToken(in: String(before.dropLast())) else {
+              let slice = AutocorrectEngine.currentTokenSlice(in: String(before.dropLast())),
+              slice.endIndex == slice.base.endIndex else {
             finishedWord = nil
             return
         }
+        let word = String(slice)
         let rawReported = target.documentContextBeforeInput
         let rawBefore: String
         let rawWord: String

@@ -3,8 +3,8 @@ import XCTest
 @testable import HEX
 
 extension FullKeyboardEngineTests {
-    func testHyphenAfterDeletingASelectionKeepsThePrecedingDigit() {
-        final class SelectedDigit: FixtureTextTarget {
+    private func select(_ character: Character, after prefix: String, before suffix: String = "") {
+        final class SelectedCharacter: FixtureTextTarget {
             override var documentContextBeforeInput: String? {
                 super.documentContextBeforeInput.map { String($0.dropLast(selectedText?.count ?? 0)) }
             }
@@ -13,13 +13,44 @@ extension FullKeyboardEngineTests {
                 selectedText = nil
                 super.deleteBackward()
             }
+
+            override func insertText(_ inserted: String) {
+                if selectedText != nil { deleteBackward() }
+                super.insertText(inserted)
+            }
         }
-        target = SelectedDigit(text: "A-12")
-        target.selectedText = "2"
-        target.smartDashesType = .yes
+        target = SelectedCharacter(text: prefix + String(character) + suffix)
+        target.adjustTextPosition(byCharacterOffset: -suffix.count)
+        target.selectedText = String(character)
         engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: engine.autocorrect)
         engine.clock = { [unowned self] in self.now }
         engine.configureForField()
+    }
+
+    func testSpaceReplacesOnlyTheSelectionAfterATypo() {
+        select("X", after: "teh")
+        tap(.space)
+        XCTAssertEqual(target.text, "teh ")
+    }
+
+    func testSpaceReplacesTheSelectionEvenBeforeAnExistingSpace() {
+        select("X", after: "1", before: " next")
+        tap(.space)
+        XCTAssertEqual(target.text, "1  next")
+    }
+
+    func testSpaceCorrectsInsideSingleQuotes() {
+        target.insertText("say 'teh'")
+        tap(.space)
+        XCTAssertEqual(target.text, "say 'the' ")
+        target.smartQuotesType = .yes
+        keys("'teh' ")
+        XCTAssertEqual(target.text, "say 'the' ‘the’ ")
+    }
+
+    func testHyphenAfterDeletingASelectionKeepsThePrecedingDigit() {
+        select("2", after: "A-1")
+        target.smartDashesType = .yes
         tap(.layerSwitch(.numbers))
         tap(.delete)
         XCTAssertEqual(target.text, "A-1")
@@ -27,6 +58,33 @@ extension FullKeyboardEngineTests {
         now += 0.2
         tap(.character("-"))
         XCTAssertEqual(target.text, "A-1-")
+    }
+
+    func testSpaceCorrectsInsideCurlyQuotesWhileTheHostLagsDelete() {
+        target = LaggingField(text: "say ‘teh’x")
+        target.insertText(" next")
+        target.adjustTextPosition(byCharacterOffset: -5)
+        engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: engine.autocorrect)
+        engine.clock = { [unowned self] in self.now }
+        engine.configureForField()
+        tap(.delete)
+        tap(.space)
+        XCTAssertEqual(target.text, "say ‘the’ next")
+    }
+
+    func testSpaceReplacesNoQuoteWhenTheHostHidesItsStyle() {
+        let field = LaggingField(text: " next")
+        field.lag = .nothing
+        field.adjustTextPosition(byCharacterOffset: -5)
+        engine = FullKeyboardEngine(suggestionExecution: .immediate, target: field, autocorrect: engine.autocorrect)
+        engine.clock = { [unowned self] in self.now }
+        engine.configureForField()
+        engine.insert("say ‘teh’x", source: "key")
+        tap(.delete)
+        tap(.space)
+        tap(.delete)
+        tap(.space)
+        XCTAssertEqual(field.text, "say ‘teh’ next")
     }
 
     func testNextWordKeepsTheFinishedWordWhileTheHostLagsTheHeldSpace() throws {
