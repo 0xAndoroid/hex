@@ -1019,22 +1019,21 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         let count = CGFloat(middle.count)
         let duoLeadingKey = Self.duoRow3LeadingKey(layer: layer, letters: letters)
         if shiftAndDeleteOnBottomRow {
-            let startX = layer == .letters ? centredStart(count: middle.count, keyWidth: lw) : left
-            if let leadingKey = duoLeadingKey {
-                if layer == .letters {
-                    let pitch = lw + m.gap
-                    add(leadingKey.kind, row: 2, x: startX, w: lw, label: leadingKey.label)
-                    addCharacters(middle.dropFirst(), row: 2, startX: startX + pitch, keyWidth: lw)
-                } else {
-                    // Every key on the 123/#+= punctuation row (toggle included) shares the row
-                    // equally so period keeps full size alongside its neighbours.
-                    let rowCount = CGFloat(middle.count + 1)
-                    let keyW = (right - left - (rowCount - 1) * m.gap) / rowCount
-                    add(leadingKey.kind, row: 2, x: left, w: keyW, label: leadingKey.label)
-                    addCharacters(middle, row: 2, startX: left + keyW + m.gap, keyWidth: keyW)
-                }
+            if let leadingKey = duoLeadingKey, layer != .letters {
+                // Every key on the 123/#+= punctuation row (toggle included) shares the row
+                // equally so period keeps full size alongside its neighbours.
+                let rowCount = CGFloat(middle.count + 1)
+                let keyW = (right - left - (rowCount - 1) * m.gap) / rowCount
+                add(leadingKey.kind, row: 2, x: left, w: keyW, label: leadingKey.label)
+                addCharacters(middle, row: 2, startX: left + keyW + m.gap, keyWidth: keyW)
             } else {
-                addCharacters(middle, row: 2, startX: startX, keyWidth: lw)
+                let startX = centredStart(count: middle.count, keyWidth: lw)
+                if let leadingKey = duoLeadingKey {
+                    add(leadingKey.kind, row: 2, x: startX, w: lw, label: leadingKey.label)
+                    addCharacters(middle.dropFirst(), row: 2, startX: startX + lw + m.gap, keyWidth: lw)
+                } else {
+                    addCharacters(middle, row: 2, startX: startX, keyWidth: lw)
+                }
             }
         } else {
             // Elsewhere Apple's: shift (or the symbol-page switch), the middle keys, delete. A letter

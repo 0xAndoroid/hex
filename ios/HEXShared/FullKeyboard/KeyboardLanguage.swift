@@ -886,9 +886,9 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         // Ukrainian's rows 1 and 2 are both twelve keys, and its row 3 starts under ц; Greek's
         // are both nine (row 1 ending in the tonos key), and its row 3 starts under σ; Czech's
         // both ten (row 2 ending in ´), its row 3 starting under s.
-        // Dvorak's three rows of ten are one grid on the Duo, where shift and delete are row 4's;
-        // on an iPhone its row 3 sits between them on a narrower pitch, so there the columns of
-        // its outer keys are approximate.
+        // Dvorak's three rows of ten are one grid on the Duo, where shift takes `;`'s leading
+        // slot on row 3 and delete is row 4's; on an iPhone its row 3 sits between shift and
+        // delete on a narrower pitch, so there the columns of its outer keys are approximate.
         let offsets = switch letters {
         case .azerty where self == .french: [0.0, 0.0, 1.5]
         // Canada's and Switzerland's own: row 2 ends in the apostrophe key, edge to edge.
