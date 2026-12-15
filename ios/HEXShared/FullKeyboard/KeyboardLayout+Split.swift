@@ -67,7 +67,7 @@ extension KeyboardLayout {
         // Rows 1 to 3. On the letters page a row shorter than the longest sits in from each side
         // by half the difference in keys, as the unsplit keyboard centres it, so every row's
         // right half is the same distance from where it would join its left half
-        // (`SplitGeometry.Join`) and the decoders read the halves as one keyboard. Rows of one
+        // (`SplitGeometry.shift`) and the decoders read the halves as one keyboard. Rows of one
         // length make a straight grid (Dvorak's ten, ten and ten, with shift taking row 3's
         // leading `;` slot); QWERTY's ten, nine and seven step in half a key and a key and a
         // half, as on Apple's split keyboard. The 123 and #+= pages, which no decoder reads, keep
@@ -156,12 +156,12 @@ extension KeyboardLayout {
         if placement.isInStrip {
             keys.append(stripHexKey(width: width, metrics: m, inset: inset, placement: placement))
         }
+        let (l0, r0) = G.halves(rows[0])
+        let shift = rightEdge - (l0.last == r0.first ? leftEdge - G.keyWidth : leftEdge + G.gap)
         let joins = edges.enumerated().map { row, ends in
-            let (l, r) = G.halves(rows[row])
             let band = keys.first { $0.row == row }?.hitFrame ?? .zero
-            let lands = l.last == r.first ? ends.0 - G.keyWidth : ends.0 + G.gap
-            return G.Join(leftEnd: ends.0, rightStart: ends.1, shift: ends.1 - lands, minY: band.minY, maxY: band.maxY)
+            return G.Join(leftEnd: ends.0, rightStart: ends.1, minY: band.minY, maxY: band.maxY)
         }
-        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, joins: joins))
+        return (keys, SplitGeometry(leftEdge: leftEdge, rightEdge: rightEdge, shift: shift, joins: joins))
     }
 }

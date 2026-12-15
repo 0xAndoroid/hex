@@ -764,10 +764,10 @@ extension KeyboardLayout {
         guard let split else { return point }
         let join = split.join(atY: point.y)
         if point.x <= join.leftEnd { return point }
-        if point.x >= join.rightStart { return CGPoint(x: point.x - join.shift, y: point.y) }
+        if point.x >= join.rightStart { return CGPoint(x: point.x - split.shift, y: point.y) }
         // The middle maps onto the joined row's gap, or onto the shared key's right edge.
         let across = (point.x - join.leftEnd) / max(1, join.rightStart - join.leftEnd)
-        return CGPoint(x: join.leftEnd + across * max(0, join.rightStart - join.shift - join.leftEnd), y: point.y)
+        return CGPoint(x: join.leftEnd + across * max(0, join.rightStart - split.shift - join.leftEnd), y: point.y)
     }
 
     /// The distance between neighbouring letter keys' centres across: uses characterWidth so

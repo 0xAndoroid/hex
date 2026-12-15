@@ -890,7 +890,7 @@ bottom row; on the Duo, where row 1 has it, it doesn't), and Labs › Comma and 
 second pair beside the space bar. Split on the Duo it is five and five, a straight grid because
 its rows are one length, `' , . P Y | F G C R L`, `A O E U I | D H T N S`, `⇧ Q J K X | B M W V Z`, with no key
 on both halves, so the decoders join each row with its right half's first key one pitch after
-its left half's last (`SplitGeometry.Join`): F after Y, D after I, B after X. A docked iPad shows Dvorak's
+its left half's last (`SplitGeometry.shift`): F after Y, D after I, B after X. A docked iPad shows Dvorak's
 letters only, without its punctuation keys; the iPad's `,` and `.` pair keys join only a
 row 3 of seven or six letters (`KeyboardPadRows.padPairs`), so Dvorak's nine get none. Kept per
 language in the App Group
@@ -1324,9 +1324,9 @@ than 600 pt (`KeyboardLayout.liveColumn`), ✕ and ✓ at its end. Every layout 
 the same rule (Apple's split is measured in English only; AZERTY, QWERTZ, Russian and the
 rest follow the rule unchecked against Apple's), and every page (123, #+=). Spatial autocorrect
 reads taps, and swipe typing reads strokes, as on the unsplit keyboard
-(`KeyboardLayout.unsplit`, `joinedForSwipe`), so either G is one key: they move the right
-half left by one distance, which the rows' insets make the same for every row
-(`SplitGeometry.Join`), onto the left copy of a key on both halves (QWERTY's G and V), or one
+(`KeyboardLayout.unsplitX`, `joinedForSwipe`), so either G is one key: they move the right
+half left by one distance (`SplitGeometry.shift`), which the rows' insets make the same for every row,
+onto the left copy of a key on both halves (QWERTY's G and V), or one
 pitch past the left half's last key where the row shares none (Dvorak's F after Y). Keys drawn
 one above the other on the right half stay so for them, and a tap on the right space bar reads
 under the letter above it. The missed-space reading takes the two bars as one, across the
