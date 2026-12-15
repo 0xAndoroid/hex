@@ -435,20 +435,30 @@ extension FullKeyboardEngineTests {
     /// Settings › Keyboard › Globe key hides Hex's globe button when off, even where iOS asks
     /// for one (`needsGlobeKey = true`), and gives its room back to the Duo split space bar.
     func testGlobeKeySettingHidesTheGlobeInFullKeyboardView() throws {
+        let shared = KeyboardBridge.sharedDefaults
+        let saved = ["settings.keyboardGlobeKey", "experiments.joinKeyboardWhenUnfolded"].map { ($0, shared?.object(forKey: $0)) }
+        defer {
+            for (key, value) in saved {
+                if let value { shared?.set(value, forKey: key) } else { shared?.removeObject(forKey: key) }
+            }
+        }
         let settings = FullKeyboardSettings()
-        let wasOn = settings.globeKey
         settings.globeKey = true
-        defer { settings.globeKey = wasOn }
+        settings.joinsKeyboardWhenUnfolded = false
+        let languageSettings = LanguageSettings(defaults: defaults)
+        languageSettings.keyboardLanguages = [.english]
+        languageSettings.setLetterLayout(.dvorak, for: .english)
 
         let model = KeyboardViewModel()
         model.needsGlobeKey = true
         let view = FullKeyboardView(model: model, target: target)
+        view.languageSettings = languageSettings
         view.engine.posture = .unfoldedWide
         view.engine.windowInset = 75
-        view.engine.letterLayout = .dvorak
         view.frame = CGRect(x: 0, y: 0, width: 801, height: KeyboardLayout.height(for: .portrait, posture: .unfoldedWide))
         view.syncSettings()
         view.layoutIfNeeded()
+        XCTAssertEqual(view.engine.layout.letters, .dvorak)
         let split = try XCTUnwrap(view.engine.layout.split)
         XCTAssertNotNil(view.engine.layout.key(.globe))
         XCTAssertFalse(view.globeButton.isHidden)
@@ -457,6 +467,7 @@ extension FullKeyboardEngineTests {
         settings.globeKey = false
         view.syncSettings()
         view.layoutIfNeeded()
+        XCTAssertEqual(view.engine.layout.letters, .dvorak)
         XCTAssertNil(view.engine.layout.key(.globe))
         XCTAssertTrue(view.globeButton.isHidden)
         let withoutGlobeBar = try XCTUnwrap(view.engine.layout.keys.first { $0.kind == .space && $0.frame.midX < split.middle }).frame.width
