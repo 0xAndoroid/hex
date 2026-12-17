@@ -1551,6 +1551,38 @@ final class KeyboardLayoutTests: XCTestCase {
         }
     }
 
+    /// A swipe across the split middle reads as one across the joined keyboard: the path the
+    /// decoders get never steps back as the finger moves right, nor runs ahead of it. A key both
+    /// halves draw (QWERTY's G and V) once sent the path a key width back where the finger
+    /// reached its right copy, so it crossed that key twice.
+    func testASwipeAcrossTheSplitMiddleNeverJumps() throws {
+        for language in KeyboardLanguage.allCases {
+            for letters in language.letterLayouts {
+                let layout = KeyboardLayout(width: 801, language: language, letters: letters, posture: .unfoldedWide, windowInset: 75)
+                XCTAssertNotNil(layout.split)
+                for row in 0..<3 {
+                    let keys = layout.keys.filter { $0.row == row && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
+                    let (first, last) = try (XCTUnwrap(keys.first), XCTUnwrap(keys.last))
+                    let step: CGFloat = 0.5
+                    var x = first.frame.midX
+                    var joined = layout.joinedForSwipe(CGPoint(x: x, y: first.frame.midY)).x
+                    var back: CGFloat = 0
+                    var ahead: CGFloat = 0
+                    while x < last.frame.midX {
+                        x += step
+                        let next = layout.joinedForSwipe(CGPoint(x: x, y: first.frame.midY)).x
+                        back = max(back, joined - next)
+                        ahead = max(ahead, next - joined - step)
+                        joined = next
+                    }
+                    let label = "\(language) \(letters) row \(row)"
+                    XCTAssertEqual(back, 0, accuracy: 0.001, "\(label): the path steps back \(back) pt")
+                    XCTAssertEqual(ahead, 0, accuracy: 0.001, "\(label): the path runs \(ahead) pt ahead")
+                }
+            }
+        }
+    }
+
     /// Settings › Labs › Comma and period keys changes only an iPhone's letters page in a
     /// text field: every other page, field, arrangement and iPad builds the same keys with it on
     /// as with it off, and Dvorak's row 1 already has both.

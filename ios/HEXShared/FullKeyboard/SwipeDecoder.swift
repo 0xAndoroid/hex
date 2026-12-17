@@ -763,11 +763,17 @@ extension KeyboardLayout {
     func joinedForSwipe(_ point: CGPoint) -> CGPoint {
         guard let split else { return point }
         let join = split.join(atY: point.y)
-        if point.x <= join.leftEnd { return point }
-        if point.x >= join.rightStart { return CGPoint(x: point.x - split.shift, y: point.y) }
-        // The middle maps onto the joined row's gap, or onto the shared key's right edge.
-        let across = (point.x - join.leftEnd) / max(1, join.rightStart - join.leftEnd)
-        return CGPoint(x: join.leftEnd + across * max(0, join.rightStart - split.shift - join.leftEnd), y: point.y)
+        // A key both halves draw (QWERTY's G and V) has both copies land on one key, so the
+        // middle runs from the left copy's centre to the right copy's and holds the finger on
+        // that key's centre; even rows keep the joined row's gap. Mapping the middle onto the
+        // key's right edge instead sent the path a key width back at the right copy.
+        let shared = max(0, join.leftEnd - (join.rightStart - split.shift))
+        let leftEnd = join.leftEnd - shared / 2
+        let rightStart = join.rightStart + shared / 2
+        if point.x <= leftEnd { return point }
+        if point.x >= rightStart { return CGPoint(x: point.x - split.shift, y: point.y) }
+        let across = (point.x - leftEnd) / max(1, rightStart - leftEnd)
+        return CGPoint(x: leftEnd + across * (rightStart - split.shift - leftEnd), y: point.y)
     }
 
     /// The distance between neighbouring letter keys' centres across: uses characterWidth so
