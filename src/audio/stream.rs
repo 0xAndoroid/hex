@@ -2,6 +2,7 @@
 //! clock, the failure it reports, and the one place its overloads reach the
 //! audio owner.
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(test)]
@@ -17,7 +18,11 @@ use cpal::traits::DeviceTrait;
 use cpal::traits::HostTrait;
 use cpal::{Device, SizedSample, Stream, StreamConfig};
 
-use super::instant::{CaptureInstant, duration_for_frames};
+#[cfg(target_os = "windows")]
+use super::instant::CaptureClock;
+use super::instant::CaptureInstant;
+#[cfg(not(target_os = "windows"))]
+use super::instant::duration_for_frames;
 #[cfg(target_os = "windows")]
 use super::open::{
     OpenRequest, SelectedFallback, device_name, input_devices_of, open_configured_input,
@@ -27,6 +32,8 @@ use super::routes::audio_service_restart_generation;
 use super::routes::notify_input_route_changed;
 #[cfg(target_os = "macos")]
 use super::routes::watch_input_devices;
+#[cfg(target_os = "macos")]
+use super::stream_clock::{self, StreamClock};
 #[cfg(target_os = "macos")]
 use super::uses_fixture;
 use super::{input_format, interruption, overloads};
@@ -73,6 +80,9 @@ pub struct AudioInput {
     /// Whether this stream's first chunk has reported how often it delivers
     /// audio.
     pub(super) reported_period: AtomicBool,
+    /// Chunks already read before the stream was installed (Labs › Backup
+    /// microphone's check), delivered again ahead of the stream's own.
+    pub(super) replay: Mutex<VecDeque<(Vec<f32>, CaptureInstant)>>,
 }
 
 /// A running stream delivers audio every few milliseconds, even silence. One
@@ -146,6 +156,9 @@ pub enum Selection {
     Unopenable,
     /// The saved microphone is built in and off while the lid is closed.
     LidClosed,
+    /// The saved microphone opens but delivers only digital silence, so
+    /// Labs › Backup microphone's backup stands in.
+    Silent,
 }
 
 /// What resolving and opening the configured input found.
@@ -183,6 +196,7 @@ impl AudioInput {
                 stall_after: None,
                 last_delivery: Mutex::new(Instant::now()),
                 reported_period: AtomicBool::new(false),
+                replay: Mutex::default(),
             },
             sender,
         )
@@ -344,6 +358,7 @@ impl AudioInput {
             stall_after: Some(STREAM_STALL_TIMEOUT),
             last_delivery: Mutex::new(Instant::now()),
             reported_period: AtomicBool::new(false),
+            replay: Mutex::default(),
         })
     }
 
@@ -376,6 +391,7 @@ impl AudioInput {
             stall_after: Some(STREAM_STALL_TIMEOUT),
             last_delivery: Mutex::new(Instant::now()),
             reported_period: AtomicBool::new(false),
+            replay: Mutex::default(),
         }
     }
 
@@ -390,11 +406,25 @@ impl AudioInput {
         self.hex_microphone.set(on);
     }
 
+    /// Delivers `chunks`, already read from this stream, again before
+    /// anything newer.
+    pub(super) fn replay(&self, chunks: Vec<(Vec<f32>, CaptureInstant)>) {
+        let mut replay = self
+            .replay
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        for chunk in chunks.into_iter().rev() {
+            replay.push_front(chunk);
+        }
+    }
+
     pub fn recv_timeout(&self, timeout: Duration) -> AudioInputEvent {
         // The one place a stream's overloads reach the log, whoever reported
         // them: the error callback only counts them, and this poll writes the
         // count.
         overloads::report();
+        #[cfg(target_os = "macos")]
+        stream_clock::report();
         if self.watch_service_restarts
             && audio_service_restart_generation() != self.restart_generation
         {
@@ -404,6 +434,17 @@ impl AudioInput {
         // chunk delivered alongside it.
         if let Some(event) = self.take_stream_error() {
             return event;
+        }
+        if let Some((samples, captured_through)) = self
+            .replay
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .pop_front()
+        {
+            return AudioInputEvent::Chunk {
+                samples,
+                captured_through,
+            };
         }
         let received = self.chunks.recv_timeout(timeout);
         if self.watch_service_restarts
@@ -554,10 +595,26 @@ pub(super) fn build_stream<T: SizedSample>(
     convert: impl Fn(T) -> f32 + Send + 'static,
 ) -> Result<Stream> {
     let sample_rate = config.sample_rate;
+    // A Windows driver whose packet time never advances would freeze the hold
+    // clock; the fallback keeps the timeline tied to the audio delivered
+    // (#3228). Linux keeps its own stream timestamps untouched.
+    #[cfg(target_os = "windows")]
+    let mut clock = CaptureClock::default();
+    // A cold macOS device can stamp stale or future times (#4095); the
+    // timeline stays on the real clock instead of reading lost audio.
+    #[cfg(target_os = "macos")]
+    let mut clock = StreamClock::default();
     device
         .build_input_stream(
             *config,
             move |data: &[T], info| {
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                let captured_through = clock.captured_through(
+                    CaptureInstant::from_stream(info.timestamp().capture),
+                    data.len() / channels,
+                    sample_rate,
+                );
+                #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                 let captured_through = captured_through(info, data.len() / channels, sample_rate);
                 let mono_samples = mono(data, channels, |sample| convert(*sample));
                 feed.push(&mono_samples);
@@ -569,6 +626,7 @@ pub(super) fn build_stream<T: SizedSample>(
         .wrap_err_with(|| format!("could not open {} microphone stream", T::FORMAT))
 }
 
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn captured_through(
     info: &cpal::InputCallbackInfo,
     frames: usize,

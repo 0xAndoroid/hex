@@ -6,6 +6,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use super::Shot;
 use crate::app_settings::{ExportSize, RecordingQuality};
@@ -53,6 +54,16 @@ pub(crate) enum Grip {
     Playhead,
 }
 
+/// A durable movie exported from this recording, keyed by its edit state.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct SavedMovie {
+    pub(super) path: PathBuf,
+    pub(super) trim: Option<[u64; 2]>,
+    pub(super) shrink: Option<Shrink>,
+}
+
+pub(super) type SavedMovies = Arc<Mutex<Vec<SavedMovie>>>;
+
 /// A recording open in the editor.
 pub(crate) struct Clip {
     pub(crate) movie: PathBuf,
@@ -74,14 +85,22 @@ pub(crate) struct Clip {
     pub(crate) playing: bool,
     /// The animation seconds the playhead last moved while playing.
     ticked: Option<f64>,
-    /// The movie itself, which plays over the frame once Play is pressed
-    /// (`live`). Headless runs have none and step the filmstrip instead.
+    /// The movie itself (`live`), which plays over the frame from the first
+    /// play or scrub (`moved`). Headless runs have none and step the
+    /// filmstrip instead.
     pub(crate) player: Option<rune::Player>,
     pub(crate) live: bool,
+    /// Played or scrubbed since it opened. Until then the frame is `poster`,
+    /// which is sharper than the still a paused player shows of its start.
+    pub(crate) moved: bool,
     /// The movie's size on disk, and its picture's in pixels (zero when
     /// unknown), for the export's estimate.
     pub(crate) bytes: u64,
     pub(crate) pixels: [u32; 2],
+    /// Keep temporary media alive until after the player drops.
+    pub(super) guard: Option<std::sync::Arc<dyn Send + Sync>>,
+    /// Durable exports already written for this open recording.
+    pub(super) saved_movies: SavedMovies,
 }
 
 impl Clip {
@@ -105,9 +124,23 @@ impl Clip {
             ticked: None,
             player: None,
             live: false,
+            moved: false,
             bytes: 0,
             pixels: [0, 0],
+            guard: None,
+            saved_movies: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    /// Hold the source even while the decoder is probing it. On failure
+    /// there is no clip to inherit the lease, so it drops here.
+    pub(super) fn decode_with_guard(
+        guard: Option<std::sync::Arc<dyn Send + Sync>>,
+        decode: impl FnOnce() -> anyhow::Result<Self>,
+    ) -> anyhow::Result<Self> {
+        let mut clip = decode()?;
+        clip.guard = guard;
+        Ok(clip)
     }
 
     /// The frame above the filmstrip. Prefers the full-resolution `poster`
@@ -120,6 +153,48 @@ impl Clip {
             return Some(poster);
         }
         self.frames.get(self.shown).map(|(_, shot)| shot)
+    }
+
+    /// The movie to draw over the frame: none until it has played or been
+    /// scrubbed, so a recording opens on its sharp `poster`.
+    pub(crate) fn movie(&self) -> Option<&rune::Player> {
+        self.player.as_ref().filter(|_| self.live && self.moved)
+    }
+
+    /// Takes `loaded`'s frames, read from the movie since this opened from
+    /// its card, keeping the player, the playhead, and the size the picture
+    /// is shown at: the card knew the area recorded, which the movie doesn't
+    /// say, so a small Retina recording stays the size it was on screen.
+    pub(crate) fn upgrade(&mut self, mut loaded: Clip) {
+        let points = self
+            .poster
+            .as_ref()
+            .map(|poster| poster.size[0] as f32 / poster.scale.max(1.0));
+        // A movie no larger than the strip's frames has no poster of its own:
+        // its first frame is already every pixel.
+        let mut poster = loaded.poster.take().or_else(|| {
+            loaded.frames.first().map(|(_, first)| Shot {
+                image: first.image.clone(),
+                rgba: first.rgba.clone(),
+                size: first.size,
+                scale: first.scale,
+            })
+        });
+        if let (Some(poster), Some(points)) = (&mut poster, points)
+            && points >= 1.0
+        {
+            poster.scale = poster.size[0] as f32 / points;
+        }
+        loaded.poster = poster;
+        loaded.player = self.player.take();
+        loaded.guard = self.guard.take().or(loaded.guard);
+        loaded.saved_movies = self.saved_movies.clone();
+        loaded.live = self.live;
+        loaded.moved = self.moved;
+        loaded.playing = self.playing;
+        loaded.at_ms = self.at_ms.min(loaded.duration_ms);
+        loaded.shown = loaded.frame_at(loaded.at_ms);
+        *self = loaded;
     }
 
     /// About how many bytes the span kept takes exported at `size`,
@@ -188,6 +263,7 @@ impl Clip {
         }
         self.playing = true;
         self.ticked = None;
+        self.moved = true;
         if let Some(player) = &self.player {
             player.seek(self.at_ms as f64 / 1000.0);
             player.play();
@@ -240,6 +316,7 @@ impl Clip {
     /// scrubbing stays at full native resolution.
     pub(crate) fn scrub(&mut self, ms: u64) {
         self.pause();
+        self.moved = true;
         self.at_ms = ms.clamp(self.trim[0], self.trim[1]);
         self.shown = self.frame_at(self.at_ms);
         if let Some(player) = &self.player {

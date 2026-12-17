@@ -21,7 +21,7 @@ use crate::capture_host::{RouteDest, jev_available, recent_sessions};
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::rune_ui::controls::{
     ButtonKind, CardRow, METRICS, ModalWidth, Paint, button, card, folder_label, icon_row,
-    modal_panel, modal_scroll_body, modal_section_with, modal_sheet, note, segmented, setting_row,
+    modal_panel, modal_scroll_body, modal_sheet, note, section_with, segmented, setting_row,
     toggle_row, value_button, value_font,
 };
 use crate::rune_ui::{Modal, Pane, Ui, icons};
@@ -553,12 +553,15 @@ fn target_display(ui: &Ui, target: &str) -> (&'static rune::Icon, String) {
 fn update_rule_target(ui: &mut Ui, kind: RuleKind, key: String, target: String) {
     ui.update(|settings| {
         settings.capture.routing.update(|config| {
+            // A scheme-prefixed duplicate of the same site goes, so only this rule remains.
+            let mut next = config.without_rule(kind, &key);
             let map = match kind {
-                RuleKind::Site => &mut config.sites,
-                RuleKind::Terminal => &mut config.terminals,
-                RuleKind::App => &mut config.apps,
+                RuleKind::Site => &mut next.sites,
+                RuleKind::Terminal => &mut next.terminals,
+                RuleKind::App => &mut next.apps,
             };
             map.insert(key, target);
+            *config = next;
         });
     });
 }
@@ -568,12 +571,7 @@ fn remove_rule(ui: &mut Ui, kind: RuleKind, key: String) {
     close_picker(ui);
     ui.update(|settings| {
         settings.capture.routing.update(|config| {
-            let map = match kind {
-                RuleKind::Site => &mut config.sites,
-                RuleKind::Terminal => &mut config.terminals,
-                RuleKind::App => &mut config.apps,
-            };
-            map.remove(&key);
+            *config = config.without_rule(kind, &key);
         });
     });
 }
@@ -1004,7 +1002,7 @@ fn rules_view(ui: &Ui, p: Paint, menus: &mut Vec<El>) -> Vec<El> {
             .map(|(index, entry)| rule_row(ui, p, index, entry, menus).into())
             .collect()
     };
-    sections.push(modal_section_with(p, "rules", tr("Rules"), add, rows));
+    sections.push(section_with(p, "rules", tr("Rules"), add, rows));
     if !ui.routing.jev_available {
         sections.push(
             note(

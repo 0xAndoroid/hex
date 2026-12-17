@@ -25,7 +25,7 @@ pub const MAX_CAPTURE_SCALE: f64 = 2.0;
 pub(crate) use super::macos_recording::FinishingMovie;
 use super::macos_recording::{offset_ms, start_recording};
 #[cfg(test)]
-use super::macos_recording::{recording_long_edge, recording_plan};
+use super::macos_recording::{recording_long_edge, recording_plan, source_among};
 
 pub fn main_display_id() -> u32 {
     unsafe { CGMainDisplayID() }
@@ -516,6 +516,7 @@ pub fn list_selectable_windows() -> Vec<TargetInfo> {
             return Vec::new();
         };
         let screens = crate::screens::displays();
+        let our_pid = std::process::id() as i32;
 
         crate::windows::in_z_order(content.windows(), &raw_windows_now(), |w| w.window_id())
             .into_iter()
@@ -523,12 +524,15 @@ pub fn list_selectable_windows() -> Vec<TargetInfo> {
                 let f = w.frame();
                 let layer = w.window_layer();
                 let normal = layer == 0 && f.size.width >= 80.0 && f.size.height >= 80.0;
+                // Hex's own floating chrome (the full-display picker overlay, HUD, capsules)
+                // is never a target, matching what the display path excludes.
                 let panel = (1..crate::windows::PANEL_LAYER_MAX).contains(&layer)
                     && f.size.width >= 120.0
                     && f.size.height >= 80.0
                     && w.owning_application().as_ref().is_some_and(|a| {
                         let app = a.application_name();
-                        !crate::windows::is_passive_system_owner(&app)
+                        a.process_id() != our_pid
+                            && !crate::windows::is_passive_system_owner(&app)
                             && !crate::windows::is_system_prompt_owner(&app)
                     });
                 w.is_on_screen() && (normal || panel) && w.owning_application().is_some()
@@ -679,6 +683,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
         movie_quality,
         portal_token: _,
         excluded_window_ids,
+        always_excluded,
         own_windows_recorded,
         started_at,
         started_host,
@@ -706,14 +711,27 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
                 .clone()
         }
     };
+    let always = || {
+        always_excluded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    };
     let mut last_shown = own_windows_recorded.load(Ordering::Acquire);
     let mut last_allowed = crate::ALLOWED_OWN_WINDOW.load(Ordering::Acquire);
     let initial_excluded = hidden(last_shown);
+    let initial_always_excluded = always();
     let (mut recording, mut filter_and_config, shot_edge) = objc2::rc::autoreleasepool(|_| {
         let content = shareable_content();
         let recording = match (content.as_ref(), video_output_path) {
             (Some(content), Some(path)) => {
-                let exclude = exclusions(content, &initial_excluded, !last_shown, last_allowed);
+                let exclude = exclusions(
+                    content,
+                    &initial_excluded,
+                    &initial_always_excluded,
+                    !last_shown,
+                    last_allowed,
+                );
                 match start_recording(
                     content,
                     &sampler_target,
@@ -749,6 +767,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
                     content,
                     &sampler_target,
                     &initial_excluded,
+                    &initial_always_excluded,
                     !last_shown,
                     last_allowed,
                 )
@@ -760,6 +779,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
         .checked_sub(FRAME_SAMPLE_INTERVAL)
         .unwrap_or_else(Instant::now);
     let mut last_excluded = initial_excluded.clone();
+    let mut last_always_excluded = initial_always_excluded.clone();
     let mut prompts = SystemPrompts::new(&sampler_target);
     while !thread_stopping.load(Ordering::Acquire) {
         if let Some((ref mut rec, _)) = recording
@@ -773,6 +793,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
         objc2::rc::autoreleasepool(|_| {
             let shown = own_windows_recorded.load(Ordering::Acquire);
             let allowed = crate::ALLOWED_OWN_WINDOW.load(Ordering::Acquire);
+            let cur_always_excluded = always();
             let mut cur_excluded = hidden(shown);
             if prompts.check(started_at) && sample_candidates {
                 thread_frames
@@ -781,8 +802,13 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
                     .drop_since(prompts.clear_until_ms);
             }
             cur_excluded.extend(&prompts.ids);
-            if cur_excluded != last_excluded || shown != last_shown || allowed != last_allowed {
+            if cur_excluded != last_excluded
+                || cur_always_excluded != last_always_excluded
+                || shown != last_shown
+                || allowed != last_allowed
+            {
                 last_excluded.clone_from(&cur_excluded);
+                last_always_excluded.clone_from(&cur_always_excluded);
                 last_shown = shown;
                 last_allowed = allowed;
                 prompts.hidden = sck_lists_windows(&prompts.ids);
@@ -791,6 +817,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
                         && let Err(error) = recording.set_exclusions(&exclusions(
                             &content,
                             &cur_excluded,
+                            &cur_always_excluded,
                             !shown,
                             allowed,
                         ))
@@ -802,6 +829,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
                             &content,
                             &sampler_target,
                             &cur_excluded,
+                            &cur_always_excluded,
                             !shown,
                             allowed,
                         )
@@ -868,6 +896,7 @@ fn shareable_content() -> Option<SCShareableContent> {
 fn excluded_windows(
     content: &SCShareableContent,
     excluded_window_ids: &[u32],
+    always_excluded: &[u32],
     own_chrome: bool,
     allowed_own_window: u32,
 ) -> Vec<SCWindow> {
@@ -880,7 +909,8 @@ fn excluded_windows(
             if allowed_own_window != 0 && wid == allowed_own_window {
                 return false;
             }
-            excluded_window_ids.contains(&wid)
+            always_excluded.contains(&wid)
+                || excluded_window_ids.contains(&wid)
                 || (own_chrome
                     && w.owning_application()
                         .as_ref()
@@ -893,14 +923,21 @@ fn excluded_windows(
 fn exclusions(
     content: &SCShareableContent,
     excluded_window_ids: &[u32],
+    always_excluded: &[u32],
     own_chrome: bool,
     allowed_own_window: u32,
 ) -> capture_core::Exclusions {
     capture_core::Exclusions {
-        windows: excluded_windows(content, excluded_window_ids, own_chrome, allowed_own_window)
-            .iter()
-            .map(SCWindow::window_id)
-            .collect(),
+        windows: excluded_windows(
+            content,
+            excluded_window_ids,
+            always_excluded,
+            own_chrome,
+            allowed_own_window,
+        )
+        .iter()
+        .map(SCWindow::window_id)
+        .collect(),
         apps: Vec::new(),
     }
 }
@@ -909,6 +946,7 @@ fn screenshot_filter(
     content: &SCShareableContent,
     target: &TargetInfo,
     excluded_window_ids: &[u32],
+    always_excluded: &[u32],
     own_chrome: bool,
     allowed_own_window: u32,
 ) -> Option<SCContentFilter> {
@@ -925,8 +963,13 @@ fn screenshot_filter(
         .find(|d| d.display_id() == target.display_id)
         .or_else(|| content.displays().into_iter().next())
     {
-        let excluded_overlays =
-            excluded_windows(content, excluded_window_ids, own_chrome, allowed_own_window);
+        let excluded_overlays = excluded_windows(
+            content,
+            excluded_window_ids,
+            always_excluded,
+            own_chrome,
+            allowed_own_window,
+        );
         let excluded_refs: Vec<&SCWindow> = excluded_overlays.iter().collect();
         SCContentFilter::create()
             .with_display(&display)
@@ -1120,8 +1163,8 @@ mod tests {
     }
 
     #[test]
-    fn a_full_quality_movie_records_hevc_at_the_size_asked() {
-        use super::super::{MovieQuality, MovieSize};
+    fn a_full_quality_movie_records_the_codec_and_size_asked() {
+        use super::super::{MovieCodec, MovieQuality, MovieSize};
         let source = capture_core::Source::Display(1);
         let points = (2560.0, 1440.0);
         let (compact, fps) =
@@ -1134,20 +1177,67 @@ mod tests {
         let (full, fps) = recording_plan(source, CaptureMode::Region, points, every_pixel);
         assert_eq!(
             (full.long_edge, full.encoder, full.quality, fps),
-            (None, capture_core::Encoder::Hevc, 0.7, 60)
+            (None, capture_core::Encoder::H264, 0.7, 60)
         );
         let small = MovieQuality::Full(MovieSize {
             one_x: true,
             long_edge: None,
             fps: 30,
             quality: 55,
+            codec: MovieCodec::Hevc,
             system_audio: false,
         });
         let (one_x, fps) = recording_plan(source, CaptureMode::Display, points, small);
         assert_eq!(
-            (one_x.long_edge, one_x.quality, fps),
-            (Some(2560), 0.55, 30)
+            (one_x.long_edge, one_x.encoder, one_x.quality, fps),
+            (Some(2560), capture_core::Encoder::Hevc, 0.55, 30)
         );
+    }
+
+    #[test]
+    fn a_window_that_closed_fails_the_recording_instead_of_filming_its_display() {
+        let target = |mode, window_id| TargetInfo {
+            mode,
+            app: Some("Terminal".into()),
+            bundle_id: None,
+            window_title: Some("notes".into()),
+            window_id,
+            display_id: 2,
+            frame: crate::screens::with_scale([0.0, 0.0, 800.0, 600.0], 2.0),
+        };
+        let rect = [10.0, 20.0, 300.0, 200.0];
+        let window = target(CaptureMode::Window, Some(41));
+        assert_eq!(
+            source_among(&window, rect, &[7, 41], &[1, 2]),
+            Ok(capture_core::Source::Window(41))
+        );
+        let closed = source_among(&window, rect, &[7], &[1, 2]).unwrap_err();
+        assert_eq!(
+            closed,
+            "The window closed before the recording started, so nothing was recorded"
+        );
+        // A display or an area has no window to lose; a display that left falls to the first.
+        assert_eq!(
+            source_among(&target(CaptureMode::Display, None), rect, &[], &[1, 2]),
+            Ok(capture_core::Source::Display(2))
+        );
+        assert_eq!(
+            source_among(&target(CaptureMode::Display, None), rect, &[], &[1]),
+            Ok(capture_core::Source::Display(1))
+        );
+        assert_eq!(
+            source_among(&target(CaptureMode::Region, None), rect, &[], &[1, 2]),
+            Ok(capture_core::Source::Region {
+                display: 2,
+                rect: capture_core::Rect {
+                    x: 10.0,
+                    y: 20.0,
+                    width: 300.0,
+                    height: 200.0,
+                },
+            })
+        );
+        assert!(source_among(&target(CaptureMode::Display, None), rect, &[], &[]).is_err());
     }
 
     #[test]

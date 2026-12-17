@@ -18,10 +18,11 @@ extension KeyboardLayout {
         language: KeyboardLanguage,
         letters: KeyboardLetterLayout = .own,
         hexPlacement placement: HexKeyPlacement,
-        commaPeriodKeys: Bool = false
+        commaPeriodKeys: Bool = false,
+        noCommaKey: Bool = false
     ) -> (keys: [KeyboardKey], split: SplitGeometry) {
         typealias G = SplitGeometry
-        let rows = characterRows(for: layer, language: language, letters: letters)
+        let rows = characterRows(for: layer, language: language, letters: letters, noComma: noCommaKey)
         let shiftedSymbols = layer == .letters ? letters.shiftedSymbols : [:]
         let leadingKey = Self.duoRow3LeadingKey(layer: layer, letters: letters)
         let left = inset + m.side
@@ -128,7 +129,9 @@ extension KeyboardLayout {
         // Settings › Labs › Comma and period keys: a comma just left of the left half's
         // space bar and a period just right of the right half's, taking their width from the
         // bars, where each still holds a letter-wide key and a space besides it.
-        if commaPeriodKeys { Self.addSplitCommaPeriodKeys(to: &drawn, keyWidth: G.keyWidth, gap: G.gap) }
+        if commaPeriodKeys {
+            Self.addSplitCommaPeriodKeys(to: &drawn, keyWidth: G.keyWidth, gap: G.gap, comma: !noCommaKey)
+        }
 
         // Touch targets: each half tiles from its side to half a gap past its inner key; the
         // middle between the halves is no key's.

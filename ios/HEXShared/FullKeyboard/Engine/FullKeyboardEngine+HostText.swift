@@ -176,6 +176,26 @@ extension FullKeyboardEngine {
         return target.documentContextBeforeInput?.last
     }
 
+    /// What stands between the word `token` (a slice of `before`) and the cursor: nothing when the
+    /// word ends at it, else its closing single quote as the host shows it ('teh' then '), which
+    /// the correction deletes and restores after the corrected word. Nil when that character is
+    /// not a single quote or the host's mark is unknown: the word is left as typed.
+    func closingQuote(after token: Substring, in before: String) -> String? {
+        guard token.endIndex != before.endIndex else { return "" }
+        guard let mark = rawLastCharacterBeforeCursor, SmartPunctuation.plain(String(mark)) == "'" else { return nil }
+        return String(mark)
+    }
+
+    /// With text selected, Space hands the host one space to put in its place and corrects
+    /// nothing: autocorrect's deletes would take the selection as the word's last letter.
+    func replacesSelectionWithSpace(at now: TimeInterval) -> Bool {
+        guard target.selectedText?.isEmpty == false else { return false }
+        insert(" ", source: "key")
+        lastSpaceAt = now
+        typingLog?.context("space")
+        return true
+    }
+
     /// Records what Hex's own insert of `inserted` after `before` leaves before the cursor.
     func rememberTypingContext(before: String?, inserted: String) {
         let plainInserted = SmartPunctuation.plain(inserted)

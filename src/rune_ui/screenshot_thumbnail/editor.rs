@@ -1,12 +1,13 @@
 //! Labs › Screenshots: the editor a click on the thumbnail opens, a panel
 //! floating over the display under the pointer, as CleanShot's is. It
-//! shows the shot with a pen, an arrow, a box, text, and a crop, and the
-//! edited shot goes to the clipboard, a new file beside the first, or an
-//! OpenCode session. Nothing changes the shot already saved. Escape or ✕
-//! closes it; until then it stays, and the panel moves by its edges.
+//! shows the shot with a pen, an arrow, a box, text, a redaction, and a
+//! crop, and the edited shot goes to the clipboard, a new file beside the
+//! first, or an OpenCode session. Nothing changes the shot already saved.
+//! Escape or ✕ closes it; until then it stays, and the panel moves by its
+//! edges.
 //!
-//! While it's open, a dictation talks over the shot (`screenshots::narration`):
-//! its words show under the shot and go with it to a session.
+//! The words said over a shot show under it and go with it to a session
+//! (`screenshots::narration`).
 //!
 //! A Screenshots recording opens here too, to trim ([`clip`]); its marks
 //! tools stay hidden.
@@ -19,6 +20,7 @@ mod layers;
 mod mac_drop;
 pub(crate) mod marks;
 mod narration;
+mod shortcuts;
 mod view;
 mod zoom;
 
@@ -30,12 +32,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use rune::tok::space;
 use rune::{Key, KeyEvent, OverlayHandle, Phase, Tx};
 
 use self::clip::Clip;
 use self::export::{Export, deliver, load_sessions};
 use self::marks::{Mark, Rect, Tool};
-use crate::app_settings::ExportSize;
+use crate::app_settings::{ExportSize, ScreenshotFormat};
 use crate::desktop::file_dialog;
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::rune_ui::capture_capsule::surface::CHIP_H;
@@ -46,9 +49,9 @@ pub(crate) use narration::{can_claim, heard, listen, narration};
 pub(crate) use zoom::From;
 
 /// Around the shot and the toolbar, inside the panel.
-const PAD: f32 = 8.0;
+const PAD: f32 = space::S2;
 /// Between the toolbar and the shot.
-const GAP: f32 = 8.0;
+const GAP: f32 = space::S2;
 /// Wide enough for the toolbar whatever the shot.
 const MIN_W: f32 = 560.0;
 /// Kept clear around the panel on the display.
@@ -136,6 +139,10 @@ pub(crate) enum Listen {
 #[derive(Default)]
 pub(crate) struct Editor {
     shot: Option<Shot>,
+    /// A full-resolution shot decoded while the card's preview still flies;
+    /// it swaps in once the flight lands so its upload never stalls a
+    /// moving frame.
+    pending_shot: Option<Shot>,
     /// The shot's saved file, whose Captures entry keeps the words said
     /// over it.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -191,7 +198,7 @@ pub(crate) struct Editor {
     /// An export that failed: its note stays beside Retry until the next
     /// export.
     failed: Option<Out>,
-    /// The save panel Save opened, until it answers.
+    /// The native save panel, until it answers.
     saving: Option<file_dialog::Pending>,
     on: bool,
     leaving: Option<f64>,
@@ -220,8 +227,6 @@ struct Layout {
 /// The most lines of words under the shot; more end in "…" there, and all
 /// of them are sent.
 const WORDS_LINES: usize = 3;
-/// Between the words row's text and its edges, top and bottom.
-const WORDS_PY: f32 = 6.0;
 
 /// How tall the words row is for `words` in a row `width` points wide: a
 /// chip's height, or taller for up to [`WORDS_LINES`] lines. Lines are
@@ -229,12 +234,11 @@ const WORDS_PY: f32 = 6.0;
 /// the text itself clamps to the same count.
 fn words_height(words: &str, width: f32) -> f32 {
     let style = crate::rune_ui::capture_capsule::surface::medium();
-    let text_w = (width - 2.0 * (CHIP_H + GAP)).max(1.0);
-    let per_line = (text_w / (style.size * 0.55)).max(1.0);
+    let per_line = (width.max(1.0) / (style.size * 0.55)).max(1.0);
     let lines = (words.chars().count() as f32 / per_line)
         .ceil()
         .clamp(1.0, WORDS_LINES as f32);
-    CHIP_H.max(lines * style.line_height + 2.0 * WORDS_PY)
+    CHIP_H.max(lines * style.line_height + 2.0 * space::S1)
 }
 
 impl Editor {
@@ -295,6 +299,12 @@ impl Editor {
         }
     }
 
+    /// Whether the row under the shot has anything to show: words said,
+    /// a dictation in progress, or a recording, which says when it had none.
+    fn shows_words(&self) -> bool {
+        self.clip.is_some() || !self.words.is_empty() || self.listen != Listen::Idle
+    }
+
     fn layout(&self) -> Layout {
         let [sw, sh] = self.screen;
         let (size, scale) = self
@@ -308,12 +318,36 @@ impl Editor {
             0.0
         };
         let room_w = (sw - 2.0 * (MARGIN + PAD)).max(1.0);
-        let words_h = words_height(&words, room_w);
-        let room_h = (sh - 2.0 * (MARGIN + PAD) - CHIP_H - 2.0 * GAP - strip_h - words_h).max(1.0);
-        let fit = (room_w / w).min(room_h / h).min(1.0 / scale.max(1.0));
+        let words_shown = self.shows_words();
+        let room_h = (sh
+            - 2.0 * (MARGIN + PAD)
+            - CHIP_H
+            - 2.0 * GAP
+            - strip_h
+            - if words_shown {
+                words_height(&words, room_w)
+            } else {
+                0.0
+            })
+        .max(1.0);
+        // A crop narrower than half the panel is a sliver at 1:1, so it
+        // grows to twice its points (60 × 30 px at 2× fills 60 × 30 points).
+        // Wider shots keep their native size and only ever shrink to the
+        // room, never past it.
+        let native = 1.0 / scale.max(1.0);
+        let cap = if w * native < MIN_W * 0.5 {
+            2.0 * native
+        } else {
+            native
+        };
+        let fit = (room_w / w).min(room_h / h).min(cap);
         let (iw, ih) = ((w * fit).round(), (h * fit).round());
         let pw = (iw + 2.0 * PAD).max(MIN_W);
-        let words_h = words_height(&words, pw - 2.0 * PAD);
+        let words_h = if words_shown {
+            words_height(&words, pw - 2.0 * PAD)
+        } else {
+            0.0
+        };
         let ph = PAD + CHIP_H + GAP + ih + GAP + strip_h + words_h + PAD;
         let [x, y] = self.pos.unwrap_or([(sw - pw) * 0.5, (sh - ph) * 0.5]);
         let [x, y] = clamp_panel([x, y], [pw, ph], self.screen);
@@ -344,6 +378,7 @@ impl Editor {
             self.on = false;
             self.send = None;
             self.waiting = None;
+            self.pending_shot = None;
             tx.animated();
             if self.zoom_out() {
                 tx.wake_after(Duration::ZERO);
@@ -443,15 +478,21 @@ impl Editor {
                 self.draft = Some(match tool {
                     Tool::Arrow => Mark::Arrow { from: at, to: at },
                     Tool::Box => Mark::Box { from: at, to: at },
+                    Tool::Redact => Mark::Redact { from: at, to: at },
                     _ => Mark::Pen(vec![at]),
                 });
             }
             (_, Phase::Move) => match &mut self.draft {
                 Some(Mark::Pen(points)) => points.push(at),
-                Some(Mark::Arrow { to, .. } | Mark::Box { to, .. }) => *to = at,
+                Some(Mark::Arrow { to, .. } | Mark::Box { to, .. } | Mark::Redact { to, .. }) => {
+                    *to = at;
+                }
                 _ => {}
             },
             (_, Phase::Up) => {
+                if let Some(Mark::Redact { to, .. }) = &mut self.draft {
+                    *to = at;
+                }
                 if let Some(mark) = self.draft.take().and_then(|mark| mark.finished(scale)) {
                     let before = self.snapshot();
                     self.marks.push(mark);
@@ -471,6 +512,9 @@ impl Editor {
         }
         #[cfg(target_os = "macos")]
         {
+            if !crate::app_settings::capture_on_now() {
+                return;
+            }
             let layout = self.layout();
             let [px, py, ..] = layout.panel;
             let [ix, iy, iw, ih] = layout.image;
@@ -562,22 +606,32 @@ impl Editor {
         }
     }
 
-    /// The save panel Save and ⌘S open: the opened file's own name, in the
-    /// folder Save last went to, else the screenshots folder.
+    /// The canvas menu and ⌘S suggest the opened file’s name in the last
+    /// export folder, falling back to the screenshots folder. A still’s
+    /// filter and extension follow the format it will be written as.
     fn save_dialog(&self) -> file_dialog::Dialog {
         let settings = crate::app_settings::screenshot_settings();
         let recording = self.clip.is_some();
         let (label, extensions): (&str, &'static [&'static str]) = if recording {
             ("MPEG-4 movie", &["mp4"])
         } else {
-            ("PNG image", &["png"])
+            match settings.for_still().format {
+                ScreenshotFormat::Png => ("PNG image", &["png"]),
+                ScreenshotFormat::Jpeg => ("JPEG image", &["jpg"]),
+            }
         };
+        let extension = extensions[0];
         let file_name = self
             .source()
             .and_then(std::path::Path::file_name)
             .map_or_else(
-                || unsaved_name(&settings.folder()),
-                |name| name.to_string_lossy().into_owned(),
+                || unsaved_name(&settings.folder(), extension),
+                |name| {
+                    std::path::Path::new(name)
+                        .with_extension(extension)
+                        .to_string_lossy()
+                        .into_owned()
+                },
             );
         file_dialog::Dialog {
             title: tr(if recording { "Export" } else { "Save" }).to_owned(),
@@ -643,6 +697,15 @@ impl Editor {
         }
     }
 
+    /// A copy or deferred send mid-drag must include the visible mask.
+    fn export_marks(&self) -> Vec<Mark> {
+        let mut marks = self.marks.clone();
+        if let Some(redaction @ Mark::Redact { .. }) = &self.draft {
+            marks.push(redaction.clone());
+        }
+        marks
+    }
+
     /// The edited shot, to `out`, on its own thread. A send waits for a
     /// dictation still going.
     fn deliver(&mut self, out: Out, tx: &mut Tx) {
@@ -668,12 +731,16 @@ impl Editor {
         let Some(shot) = &self.shot else {
             return;
         };
+        // Only write to the path the user confirmed, even if the preferred
+        // format changed while the native save panel was open.
+        let jpeg = matches!(&out, Out::Save(path) if path.extension().is_some_and(|ext|
+            ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg")));
         let job = Export {
             image: shot.image.clone(),
             rgba: shot.rgba.clone(),
             size: shot.size,
             scale: shot.scale,
-            marks: self.marks.clone(),
+            marks: self.export_marks(),
             crop: self.crop,
         };
         let source_file = self.file.clone();
@@ -696,8 +763,12 @@ impl Editor {
                         job.size = decoded.size;
                         job.scale = decoded.scale;
                     }
-                    let png = job.png()?;
-                    deliver(&out, &png, &words)
+                    let bytes = if jpeg {
+                        job.jpeg(crate::app_settings::screenshot_settings().for_still().jpeg_quality)?
+                    } else {
+                        job.png()?
+                    };
+                    deliver(&out, &bytes, &words)
                 })();
                 let Some(overlay) = overlay else {
                     return;
@@ -739,14 +810,7 @@ impl Editor {
         }
         let settings = crate::app_settings::screenshot_settings();
         let shrink = clip::Shrink::of(self.export_size, &settings);
-        let job = export::ClipExport {
-            movie: clip.movie.clone(),
-            trim: clip.trimmed().then_some(clip.trim),
-            shrink,
-            length_ms: clip.trim[1] - clip.trim[0],
-            sheet: clip::sheet(&clip.sheet_frames()),
-            words: clip.words_in_trim(),
-        };
+        let job = export::ClipExport::new(clip, shrink);
         let pressed = out.pressed();
         if shrink.is_some() {
             self.exporting = Some((pressed, 0.0));
@@ -866,12 +930,17 @@ fn saved(overlay: &OverlayHandle<Editor>, path: &std::path::Path, generation: Op
     });
 }
 
-/// The name a shot with no file of its own is offered under.
-fn unsaved_name(folder: &std::path::Path) -> String {
+/// The name a shot with no file of its own is offered under, in the
+/// extension the still will be written as.
+fn unsaved_name(folder: &std::path::Path, extension: &str) -> String {
     #[cfg(target_os = "macos")]
-    let path = crate::screenshots::save::free_path(folder, crate::screenshots::save::Stamp::now());
+    let path = crate::screenshots::save::free_path(
+        folder,
+        crate::screenshots::save::Stamp::now(),
+        extension,
+    );
     #[cfg(not(target_os = "macos"))]
-    let path = folder.join("Hex Screenshot.png");
+    let path = folder.join(format!("Hex Screenshot.{extension}"));
     path.file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
@@ -985,6 +1054,9 @@ fn on_key(s: &mut Editor, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
+    if s.pick_shortcut(key, tx) {
+        return true;
+    }
     if let (Key::Text(t), Some(clip)) = (&key.key, &mut s.clip)
         && t == " "
         && !key.mods.cmd
@@ -1001,7 +1073,7 @@ fn on_key(s: &mut Editor, key: &KeyEvent, tx: &mut Tx) -> bool {
         // Escape first cancels a dictation over the shot, then deselects any
         // active image layer, before closing the panel.
         if s.cancel_listening() {
-            talk(Talk::Cancel);
+            cancel_talking();
         } else if s.selected_image.take().is_some() {
             s.image_drag = None;
         } else {
@@ -1015,6 +1087,7 @@ fn on_key(s: &mut Editor, key: &KeyEvent, tx: &mut Tx) -> bool {
 fn poll(s: &mut Editor, now: f64, tx: &mut Tx) -> bool {
     s.now = now;
     let mut moved = s.step_zoom(now, tx);
+    moved |= s.settle_shot();
     if s.zooming_out() {
         return moved;
     }
@@ -1090,20 +1163,11 @@ fn display_origin(display_id: Option<u32>) -> [f32; 2] {
     found.map_or([0.0, 0.0], |d| [d.frame[0] as f32, d.frame[1] as f32])
 }
 
-/// What the microphone chip and Escape ask of the listener.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Talk {
-    /// Start a dictation, or finish the one going, as the shortcut does.
-    Toggle,
-    /// Cancel the dictation going; nothing is transcribed or sent.
-    Cancel,
-}
-
-fn talk(talk: Talk) {
+/// Escape while a dictation talks over the shot: cancel it, so nothing is
+/// transcribed or sent.
+fn cancel_talking() {
     #[cfg(target_os = "macos")]
-    crate::screenshots::narration::talk(talk);
-    #[cfg(not(target_os = "macos"))]
-    let _ = talk;
+    crate::screenshots::narration::cancel();
 }
 
 /// Adds the editor's overlay, hidden. Hidden, it holds no GPU surface.
@@ -1170,26 +1234,30 @@ fn pin_display(overlay: &OverlayHandle<Editor>, display_id: Option<u32>) {
 /// frames on its own.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn open_recording(movie: PathBuf, words: Vec<clip::Word>) {
-    open_recording_from(movie, words, None);
+    open_movie(movie, words, None);
 }
 
-/// [`open_recording`] from card `from`, whose picture flies up into the
-/// editor.
-fn open_recording_from(movie: PathBuf, words: Vec<clip::Word>, from: Option<From>) {
+/// Open a temporary recording. The decoder, panel and each pending export
+/// retain the file independently of the originating capture or card.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn open_recording_leased(
+    path: PathBuf,
+    words: Vec<clip::Word>,
+    guard: Arc<dyn Send + Sync>,
+) {
+    open_movie(path, words, Some(guard));
+}
+
+fn open_movie(movie: PathBuf, words: Vec<clip::Word>, guard: Option<Arc<dyn Send + Sync>>) {
     let Some(overlay) = EDITOR.get().cloned() else {
-        zoom::unopened(from);
         return;
     };
     let spawned = std::thread::Builder::new()
         .name("hex-recording-editor".into())
         .spawn(move || {
-            let clip = match clip::load(movie.clone(), words) {
-                Ok(clip) => clip,
-                Err(error) => {
-                    tracing::warn!(%error, movie = %movie.display(), "could not open the recording");
-                    zoom::unopened(from);
-                    return;
-                }
+            let Ok(clip) = Clip::decode_with_guard(guard, || clip::load(movie, words)) else {
+                tracing::warn!("could not open the recording");
+                return;
             };
             let screen = export::screen_under_pointer();
             let handle = overlay.clone();
@@ -1197,7 +1265,6 @@ fn open_recording_from(movie: PathBuf, words: Vec<clip::Word>, from: Option<From
                 // Dictation stays dictation: nothing talks over a recording.
                 *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 s.load_clip(clip, screen);
-                s.zoom = from.map(zoom::Zoom::new);
                 if let Some(clip) = &mut s.clip {
                     let player = rune::Player::file(clip.movie.clone());
                     player.set_muted(false);
@@ -1214,7 +1281,6 @@ fn open_recording_from(movie: PathBuf, words: Vec<clip::Word>, from: Option<From
         });
     if let Err(error) = spawned {
         tracing::warn!(%error, "could not open the recording editor");
-        zoom::unopened(from);
     }
 }
 
@@ -1227,6 +1293,7 @@ pub(crate) fn open_recording_from_card(
     words: Vec<clip::Word>,
     preview: CardPreview,
     from: From,
+    guard: Option<Arc<dyn Send + Sync>>,
 ) {
     let Some(overlay) = EDITOR.get().cloned() else {
         zoom::unopened(Some(from));
@@ -1253,6 +1320,7 @@ pub(crate) fn open_recording_from_card(
         )],
         words.clone(),
     );
+    initial_clip.guard = guard.clone();
     initial_clip.poster = Some(preview_shot);
     initial_clip.pixels = preview.size;
     let handle = overlay.clone();
@@ -1279,27 +1347,16 @@ pub(crate) fn open_recording_from_card(
     let spawned = std::thread::Builder::new()
         .name("hex-recording-editor".into())
         .spawn(move || {
-            let loaded = match clip::load(movie.clone(), words) {
-                Ok(clip) => clip,
-                Err(error) => {
-                    tracing::warn!(%error, movie = %movie.display(), "could not load recording filmstrip");
-                    return;
-                }
+            let Ok(loaded) = Clip::decode_with_guard(guard, || clip::load(movie, words)) else {
+                tracing::warn!("could not load recording filmstrip");
+                return;
             };
             bg_overlay.update(move |s, tx| {
                 if !s.on || s.generation != generation {
                     return;
                 }
                 if let Some(existing) = &mut s.clip {
-                    let was_playing = existing.playing;
-                    let at_ms = existing.at_ms.min(loaded.duration_ms);
-                    let player = existing.player.take();
-                    let live = existing.live;
-                    *existing = loaded;
-                    existing.player = player;
-                    existing.live = live;
-                    existing.playing = was_playing;
-                    existing.at_ms = at_ms;
+                    existing.upgrade(loaded);
                     tx.wake_after(Duration::ZERO);
                 }
             });
@@ -1314,7 +1371,19 @@ pub(crate) fn open_recording_from_card(
 /// its own.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn open_with(path: PathBuf, words: String) {
-    open_from(path, words, None);
+    let spawned = std::thread::Builder::new()
+        .name("hex-screenshot-editor".into())
+        .spawn(move || {
+            if export::decode(&path)
+                .and_then(|shot| present_still(shot, Some(path), words))
+                .is_err()
+            {
+                tracing::warn!("could not open the screenshot");
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "could not open the screenshot editor");
+    }
 }
 
 /// Opens a screenshot card immediately using its in-memory preview image so
@@ -1365,7 +1434,7 @@ pub(crate) fn open_from_card(path: PathBuf, preview: CardPreview, from: From) {
                 if !s.on || s.generation != generation {
                     return;
                 }
-                s.shot = Some(shot);
+                s.stage_shot(shot);
                 tx.wake_after(Duration::ZERO);
             });
         });
@@ -1374,49 +1443,38 @@ pub(crate) fn open_from_card(path: PathBuf, preview: CardPreview, from: From) {
     }
 }
 
-/// [`open_with`] from card `from`, whose shot flies up into the editor.
-fn open_from(path: PathBuf, words: String, from: Option<From>) {
-    let Some(overlay) = EDITOR.get().cloned() else {
-        zoom::unopened(from);
-        return;
-    };
-    let spawned = std::thread::Builder::new()
-        .name("hex-screenshot-editor".into())
-        .spawn(move || {
-            let shot = match export::decode(&path) {
-                Ok(shot) => shot,
-                Err(error) => {
-                    tracing::warn!(%error, path = %path.display(), "could not open the screenshot");
-                    zoom::unopened(from);
-                    return;
-                }
-            };
-            let screen = export::screen_under_pointer();
-            let handle = overlay.clone();
-            overlay.update(move |s, tx| {
-                s.load(shot, screen);
-                s.zoom = from.map(zoom::Zoom::new);
-                s.file = Some(path);
-                s.words = words;
-                s.listen = Listen::Idle;
-                s.waiting = None;
-                s.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
-                *OPEN.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some((s.generation, s.file.clone().unwrap()));
-                pin_display(&handle, None);
-                handle.show();
-                handle.request_keys();
-                tx.animated();
-                tx.wake_after(Duration::ZERO);
-            });
-        });
-    if let Err(error) = spawned {
-        tracing::warn!(%error, "could not open the screenshot editor");
-        zoom::unopened(from);
-    }
+/// Open a finalized PNG or JPEG from delivery or private history. Call on a
+/// worker: decode finishes before return, so the caller can release its lease.
+/// No card, file path, or dictation target is required.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn open_markup(bytes: &[u8]) -> anyhow::Result<()> {
+    present_still(export::decode_bytes(bytes)?, None, String::new())
+}
+
+fn present_still(shot: Shot, file: Option<PathBuf>, words: String) -> anyhow::Result<()> {
+    let overlay = EDITOR
+        .get()
+        .ok_or_else(|| anyhow::anyhow!("screenshot editor unavailable"))?;
+    let screen = export::screen_under_pointer();
+    overlay.update(move |s, tx| {
+        s.load(shot, screen);
+        s.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        s.file = file;
+        s.words = words;
+        *OPEN.lock().unwrap_or_else(|e| e.into_inner()) =
+            s.file.clone().map(|path| (s.generation, path));
+        pin_display(overlay, None);
+        overlay.show();
+        overlay.request_keys();
+        tx.animated();
+        tx.wake_after(Duration::ZERO);
+    });
+    Ok(())
 }
 
 #[cfg(test)]
 mod image_layer_tests;
+#[cfg(test)]
+mod lease_tests;
 #[cfg(test)]
 mod tests;

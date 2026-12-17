@@ -1,5 +1,5 @@
 //! Labs › Unified capture (macOS): the finer crosshair, lighter veil with
-//! corner ticks, compact readout, and the capture bar under the menu bar,
+//! corner ticks, compact readout, and the selection toolbar,
 //! drawn inside the picker overlay.
 
 use std::time::Duration;
@@ -9,6 +9,8 @@ use rune::{El, Spring, TextStyle, el};
 use super::super::{flow::Mode, surface};
 use super::unified_bar::bar;
 use super::{BADGE_H, BADGE_PX, DimStyle, FADE, Kind, POINTER_GAP, PickerState, WINDOW_RADIUS};
+use crate::app_settings::{MaxResolution, RecordingCodec, RecordingQuality, ScreenshotSettings};
+use crate::desktop::i18n::tr;
 use crate::desktop::overlay_dock::Claim;
 use crate::rune_ui::controls::Paint;
 
@@ -33,12 +35,23 @@ pub(crate) enum AnnotateAim {
     Window(u32),
 }
 
-/// Whether the picker / unified bar is aiming a screenshot or a recording.
+/// Whether the picker / unified bar is aiming a screenshot, a recording, or
+/// (developer builds) a read of its text.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {
     Shot,
     Record,
+    /// Read the text in a still area or the whole screen instead of saving the
+    /// picture: macOS developer builds only, offered between Record and Annotate.
+    Text,
+}
+
+/// Whether the bar offers [`Purpose::Text`]: developer builds only, as the
+/// Text shortcut is. The bar is macOS's, so a stable build keeps its Screenshot
+/// and Record bar exactly as it was.
+pub(crate) fn text_enabled() -> bool {
+    crate::dev_build::is_dev_build()
 }
 
 /// A choice or lifecycle signal emitted by the unified capture bar.
@@ -51,10 +64,114 @@ pub(crate) enum BarAction {
     Close,
     Microphone(String),
     SystemAudio(bool),
+    /// The bar's timer toggle changed; `true` when armed for this session.
+    Timer(bool),
+    /// One of the bar's Options, chosen.
+    Option(RecordOption),
+    /// The bar's Options opened or closed, so Escape closes them before the picker.
+    OptionsOpen(bool),
     Dragging(bool),
     MenuOpen(bool),
     /// The bar's claim in the overlay dock; `None` once the picker closes.
     Dock(Option<Claim>),
+}
+
+/// How a recording is made, as the bar's Options show it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RecordOptions {
+    /// One pixel a point rather than a Retina display's two.
+    pub one_x: bool,
+    pub max_resolution: MaxResolution,
+    pub fps: u32,
+    pub codec: RecordingCodec,
+    pub quality: RecordingQuality,
+}
+
+/// One of [`RecordOptions`], chosen on the bar.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RecordOption {
+    OneX(bool),
+    MaxResolution(MaxResolution),
+    Fps(u32),
+    Codec(RecordingCodec),
+    Quality(RecordingQuality),
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl RecordOptions {
+    pub(crate) fn of(settings: &ScreenshotSettings) -> Self {
+        Self {
+            one_x: settings.scale_to_1x,
+            max_resolution: settings.max_resolution,
+            fps: settings.fps(),
+            codec: settings.record_codec,
+            quality: settings.quality,
+        }
+    }
+
+    pub(crate) fn set(&mut self, option: RecordOption) {
+        match option {
+            RecordOption::OneX(on) => self.one_x = on,
+            RecordOption::MaxResolution(size) => self.max_resolution = size,
+            RecordOption::Fps(fps) => self.fps = fps,
+            RecordOption::Codec(codec) => self.codec = codec,
+            RecordOption::Quality(quality) => self.quality = quality,
+        }
+    }
+
+    /// What the recording gives up against every Retina pixel at 60 fps and High, in the
+    /// order the Options list them ("1× · 1080p · 30 fps · Medium"); `None` when nothing.
+    /// The bar shows it, so a smaller or choppier recording is never a surprise. Either
+    /// codec keeps the whole picture, so it isn't one of them.
+    pub(crate) fn reduced(self) -> Option<String> {
+        let parts = [
+            self.one_x.then_some("1×"),
+            (self.max_resolution != MaxResolution::Original)
+                .then(|| tr(self.max_resolution.name())),
+            (self.fps < 60).then(|| tr("30 fps")),
+            (self.quality != RecordingQuality::High).then(|| tr(self.quality.name())),
+        ];
+        let parts: Vec<&str> = parts.into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl RecordOption {
+    /// Makes the choice in `settings`.
+    pub(crate) fn remember(self, settings: &mut ScreenshotSettings) {
+        match self {
+            Self::OneX(on) => settings.scale_to_1x = on,
+            Self::MaxResolution(size) => settings.max_resolution = size,
+            Self::Fps(fps) => settings.frame_rate = fps,
+            Self::Codec(codec) => settings.record_codec = codec,
+            Self::Quality(quality) => settings.quality = quality,
+        }
+    }
+}
+
+/// Snapshot the session's choices once, before moving settings into the bar.
+#[derive(Clone, Copy)]
+pub(crate) struct Controls {
+    pub stills: bool,
+    pub recording: bool,
+    pub cursor_info: bool,
+    pub position: crate::app_settings::ScreenshotToolbar,
+}
+
+#[cfg(target_os = "macos")]
+impl Controls {
+    pub(crate) fn of(settings: &ScreenshotSettings) -> Self {
+        Self {
+            stills: crate::labs::screenshots(),
+            recording: crate::app_settings::screen_recording_on()
+                && crate::capture_host::snapshot().recording.is_none(),
+            cursor_info: settings.cursor_info,
+            position: settings.toolbar_position,
+        }
+    }
 }
 
 /// The unified capture bar's state inside [`PickerState`].
@@ -62,13 +179,51 @@ pub(crate) enum BarAction {
 #[derive(Clone)]
 pub(crate) struct Bar {
     pub purpose: Purpose,
+    pub controls: Controls,
+    /// Whether this session shows the toolbar. Direct capture shortcuts keep
+    /// it hidden without changing the saved position preference.
+    pub show_toolbar: bool,
     pub annotate: bool,
     pub microphone: String,
     pub microphones: Option<Vec<String>>,
     pub load_microphones: fn() -> Vec<String>,
     pub system_audio: bool,
+    pub options: RecordOptions,
+    /// Whether the Options are open. They show only while it records
+    /// ([`PickerState::options_open`]).
+    pub options_open: bool,
     pub over: bool,
     pub act: fn(BarAction),
+    /// The configured delay in seconds for the bar's opt-in timer. Zero hides
+    /// the timer control; presets are 2, 3, 5, or 10.
+    pub timer_seconds: u32,
+    /// Whether this session's timer is armed. Session-local, starts false, and
+    /// stays as set while the bar switches purpose.
+    pub timer_armed: bool,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl Bar {
+    /// The controller closes a session when both capture modes are unavailable.
+    pub(super) fn shown_purpose(&self) -> Purpose {
+        match self.purpose {
+            Purpose::Record if self.controls.recording => Purpose::Record,
+            Purpose::Text if self.controls.stills && text_enabled() => Purpose::Text,
+            _ if !self.controls.stills && self.controls.recording => Purpose::Record,
+            _ => Purpose::Shot,
+        }
+    }
+
+    pub(super) fn cursor_purpose(&self) -> Option<Purpose> {
+        let purpose = self.shown_purpose();
+        (self.controls.cursor_info || purpose == Purpose::Text).then_some(purpose)
+    }
+
+    pub(super) fn has_toolbar(&self) -> bool {
+        self.show_toolbar
+            && self.controls.position != crate::app_settings::ScreenshotToolbar::None
+            && (self.controls.stills || self.controls.recording)
+    }
 }
 
 pub(super) const MOVE: Spring = Spring::new(0.065, 0.0);
@@ -97,15 +252,23 @@ impl PickerState {
         mode: Mode,
         screen_label: &'static str,
         bar: Option<Bar>,
+        frozen: Vec<super::FrozenDisplay>,
         tx: &mut rune::Tx,
     ) {
         self.session_id = id;
         self.menu_open = false;
+        self.frozen = frozen;
         self.shared
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .annotate = AnnotateAim::Unresolved;
         self.screen_label = screen_label;
+        let mut bar = bar;
+        if let Some(bar) = &mut bar {
+            bar.timer_armed = false;
+            bar.options_open = false;
+            bar.over = false;
+        }
         self.unified = bar;
         self.want = Some(mode);
         // Poll includes placement AND the overlay's show transition. Calling
@@ -129,7 +292,8 @@ impl PickerState {
     }
 
     pub(super) fn bar_visible(&self) -> bool {
-        self.scene.on
+        self.unified.as_ref().is_some_and(Bar::has_toolbar)
+            && self.scene.on
             && !self.lifecycle.is_picked()
             && self.aim.as_ref().is_none_or(|aim| aim.drag.is_none())
     }
@@ -169,6 +333,37 @@ impl PickerState {
             bar.over = false;
         }
         self.set_unified_menu(false);
+        self.set_options_open(false);
+    }
+
+    /// Whether the bar's Options show: opened, on a bar that's up and aiming a recording.
+    pub(super) fn options_open(&self) -> bool {
+        self.bar_visible()
+            && self
+                .unified
+                .as_ref()
+                .is_some_and(|bar| bar.options_open && bar.shown_purpose() == Purpose::Record)
+    }
+
+    /// Opens or closes the bar's Options, and tells the controller.
+    pub(super) fn set_options_open(&mut self, open: bool) {
+        if let Some(bar) = &mut self.unified
+            && bar.options_open != open
+        {
+            bar.options_open = open;
+            (bar.act)(BarAction::OptionsOpen(open));
+        }
+    }
+
+    /// Closes Options a bar no longer aiming a recording can't show.
+    pub(super) fn close_options_off_record(&mut self) {
+        if self
+            .unified
+            .as_ref()
+            .is_some_and(|bar| bar.shown_purpose() != Purpose::Record)
+        {
+            self.set_options_open(false);
+        }
     }
 
     pub(super) fn unified_menu_open(&self) -> bool {
@@ -185,13 +380,14 @@ impl super::PickerOverlay {
         id: u64,
         opened: std::time::Instant,
         fast_path: bool,
+        frozen: Vec<super::FrozenDisplay>,
         prepare: impl FnOnce() -> Option<(Mode, &'static str, Option<Bar>)> + Send + 'static,
     ) {
         self.overlay.update(move |s, tx| {
             let Some((mode, screen_label, bar)) = prepare() else {
                 return;
             };
-            s.open_session(id, mode, screen_label, bar, tx);
+            s.open_session(id, mode, screen_label, bar, frozen, tx);
             tracing::info!(target: "hex::screenshots",
                 open_ms = opened.elapsed().as_secs_f64() * 1000.0,
                 fast_path, placed = s.aim.is_some(), "screenshot picker staged");
@@ -207,6 +403,9 @@ impl super::PickerOverlay {
                 return;
             }
             s.want = None;
+            // Commit the close even if another open is queued in this poll.
+            // Otherwise the next session can inherit the old aim and drag.
+            s.follow(tx);
             tx.wake_after(Duration::ZERO);
         });
     }
@@ -242,9 +441,20 @@ impl super::PickerOverlay {
             }
             if let Some(bar) = &mut s.unified {
                 f(bar);
+                s.close_options_off_record();
+                s.restage();
                 s.dock_bar();
                 tx.instant();
             }
+        });
+    }
+
+    /// Closes the bar's Options, as Escape does while they're open.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn close_options(&self) {
+        self.overlay.update(|s, tx| {
+            s.set_options_open(false);
+            tx.animated();
         });
     }
 
@@ -265,11 +475,53 @@ impl super::PickerOverlay {
                 && bar.purpose != purpose
             {
                 bar.purpose = purpose;
+                s.close_options_off_record();
+                s.restage();
                 if let Some(pointer) = s.aim.as_ref().and_then(|a| a.pointer) {
                     s.camera.set(s.pointer_offset(pointer));
                 }
                 s.dock_bar();
                 tx.animated();
+            }
+        });
+    }
+
+    /// Sets the bar's purpose and whether this session shows the toolbar,
+    /// atomically, when `current()` still holds on the main thread. A direct
+    /// capture shortcut hides it here without touching saved settings; the
+    /// capture-toolbar shortcut brings it back under the saved position.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn set_bar_picker_if(
+        &self,
+        id: u64,
+        purpose: Purpose,
+        show_toolbar: bool,
+        current: impl FnOnce() -> bool + Send + 'static,
+    ) {
+        self.overlay.update(move |s, tx| {
+            if s.session_id != id || !current() {
+                return;
+            }
+            let Some(bar) = &mut s.unified else {
+                return;
+            };
+            let purpose_changed = bar.purpose != purpose;
+            let toolbar_changed = bar.show_toolbar != show_toolbar;
+            if !purpose_changed && !toolbar_changed {
+                return;
+            }
+            bar.purpose = purpose;
+            bar.show_toolbar = show_toolbar;
+            s.close_options_off_record();
+            s.restage();
+            if let Some(pointer) = s.aim.as_ref().and_then(|a| a.pointer) {
+                s.camera.set(s.pointer_offset(pointer));
+            }
+            s.dock_bar();
+            if purpose_changed {
+                tx.animated();
+            } else {
+                tx.instant();
             }
         });
     }
@@ -287,7 +539,7 @@ impl super::PickerOverlay {
     /// The active picker display's target (`CaptureTarget::Display { at }`),
     /// if a display is staged.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub(crate) fn display_target(&self) -> Option<crate::capture_host::CaptureTarget> {
+    pub(crate) fn display_target(&self) -> Option<super::PickerDisplay> {
         self.shared
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -522,6 +774,20 @@ fn window_pointer(p: Paint, purpose: Purpose) -> El {
                 .radius(3.5)
                 .fill(p.danger()),
         ),
+        Purpose::Text => {
+            // Three ruled lines, the shortest last, as text reads in a list.
+            let ink = p.text();
+            let mut lines = disc;
+            for (i, w) in [8.0f32, 10.0, 6.0].into_iter().enumerate() {
+                lines = lines.child(
+                    el().absolute(9.0 - w * 0.5, 5.5 + i as f32 * 2.75)
+                        .size(w, 1.5)
+                        .radius(0.75)
+                        .fill(ink),
+                );
+            }
+            lines
+        }
     }
 }
 
@@ -537,7 +803,8 @@ pub(super) fn finish_view(
 ) -> El {
     let mode = s.aim.as_ref().map(|aim| aim.mode);
     let dragging = s.aim.as_ref().is_some_and(|aim| aim.drag.is_some());
-    let over_bar = s.bar_visible() && (bar_state.over || s.unified_menu_open());
+    let options = s.options_open();
+    let over_bar = s.bar_visible() && (bar_state.over || s.unified_menu_open() || options);
     let pointer = if mode == Some(Mode::Area) {
         reticle(p)
             .live_offset(&s.camera)
@@ -548,13 +815,34 @@ pub(super) fn finish_view(
             })
             .opacity_motion(FADE)
     } else {
-        window_pointer(p, bar_state.purpose)
+        window_pointer(p, bar_state.shown_purpose())
             .live_offset(&s.camera)
             .opacity(if s.scene.on && !over_bar { 1.0 } else { 0.0 })
             .opacity_motion(FADE)
     };
-    let badge = super::badge_pill(gp, &s.badge, &s.badge_alpha, reduced, Look::Unified);
-    root.child(layer.child(badge))
-        .child(pointer)
-        .child(bar(gp, s, bar_state))
+    let cursor = bar_state.cursor_purpose().is_some();
+    let layer = if over_bar && cursor {
+        layer
+    } else {
+        let badge = super::badge_pill(gp, &s.badge, &s.badge_alpha, reduced, Look::Unified);
+        // Keep the readout attached to the pointer while the target springs.
+        layer.child(if cursor {
+            badge.motion(Spring::NONE)
+        } else {
+            badge
+        })
+    };
+    let root = root.child(layer).child(pointer);
+    if !bar_state.has_toolbar() {
+        return root;
+    }
+    #[cfg(target_os = "macos")]
+    if options {
+        // The scrim under the bar, so the bar's own controls still work; the Options above.
+        return root
+            .child(super::unified_options::scrim(s))
+            .child(bar(gp, s, bar_state))
+            .child(super::unified_options::popover(gp, s, bar_state));
+    }
+    root.child(bar(gp, s, bar_state))
 }
