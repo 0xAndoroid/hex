@@ -904,11 +904,13 @@ every other layout and page (the keys narrow instead; at 320 pt, a Display Zoom 
 floating iPad, where that would leave 17.5 pt, the row's twelve keys share it evenly, shift
 and delete included). On the Duo, in every posture (folded upright and landscape, unfolded turned, and unfolded
 upright split or joined), delete is on row 4 (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`),
-and on Dvorak's letters page shift takes `;`'s leading slot on row 3 (`KeyboardLayout.duoRow3LeadingKey`;
-owner, Dec 6 2026: "replace that semicolon with the shift key while keeping everything else the
-same. So the shift key just moves there, and the space bar becomes wider, and that's it"), so
-row 3 is `⇧ Q J K X B M W V Z` on the ten-column grid and the space bar takes shift's row-4
-width (`;` and `:` remain on the `123` page, reachable by tapping or sliding from `123`). `'` `,`
+and shift leads row 3 at the left edge across every letters layout (`KeyboardLayout.duoPutsShiftOnRow3`
+/ `duoRow3LeadingKey`; on Dvorak, replacing `;` per owner Dec 6 2026: "replace that semicolon with
+the shift key while keeping everything else the same. So the shift key just moves there, and the
+space bar becomes wider, and that's it", so row 3 is `⇧ Q J K X B M W V Z` on the ten-column grid
+and `;` and `:` remain on the `123` page, reachable by tapping or sliding from `123`; on every
+other layout, shift sits one letter-key wide at column 0 in row 3's empty left margin without
+moving any letter), and the space bar takes shift's row-4 column. `'` `,`
 `.` (and `;` on an iPhone) type `"` `<` `>` `:` with a shift you press or caps lock
 (auto-capitalization leaves the comma).
 The rows are the same in every field (a URL, email or web search field adds its own `.` to the
@@ -1145,9 +1147,12 @@ Hex's 80 at 2.95 px per point. The unfolded postures are measured in the simulat
 
 ### Shift and delete on the Duo's bottom row
 
-On the Duo delete stays on row 4. Shift is there on all letters layouts except Dvorak, where
-it takes `;`'s leading slot on row 3. On the 123 and #+= pages, the key that switches between
-those pages uses the same leading slot in every posture. On the joined keyboard every key on
+On the Duo delete stays on row 4. Shift leads row 3 at the left edge (one letter-key wide) on
+every letters layout and every Duo posture (`KeyboardLayout.duoPutsShiftOnRow3`, matching Dvorak
+so shift stays in one place across layouts and postures; on Dvorak it replaces `;`, while on
+non-Dvorak layouts such as Ukrainian and QWERTY it occupies column 0 in row 3's empty left margin
+without moving any letter). On the 123 and #+= pages, the key that switches between those pages
+uses the same leading slot in every posture. On the joined keyboard every key on
 row 3 (the toggle and all five punctuation keys) shares the row equally, so `.` keeps full size
 alongside its neighbours (owner, Dec 8 2026).
 Row 4 stands on row 1's ten columns (`KeyboardLayout.duoBottomRow`): 123 (ABC on the 123 and

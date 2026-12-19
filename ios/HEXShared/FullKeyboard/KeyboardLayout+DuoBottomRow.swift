@@ -1,8 +1,8 @@
 import CoreGraphics
 
 /// Row 4 of the Duo's joined keyboards (folded, either way up; unfolded and turned; and
-/// unfolded upright with Settings › Labs › Join the keyboard when unfolded), where delete (and
-/// shift, except on Dvorak) sit, as on the split keyboard (`buildSplitKeys`).
+/// unfolded upright with Settings › Labs › Join the keyboard when unfolded), where delete sits
+/// (and shift only when `duoPutsShiftOnRow3` is false), as on the split keyboard (`buildSplitKeys`).
 nonisolated extension KeyboardLayout {
     /// Row 4 on row 1's ten columns (`pitch` from `left`): the page key (123, or ABC on the 123
     /// pages) on the first and the globe on the second, or with no globe the emoji key there,

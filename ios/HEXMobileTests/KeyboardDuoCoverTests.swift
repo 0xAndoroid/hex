@@ -28,9 +28,10 @@ final class KeyboardDuoCoverTests: XCTestCase {
         }
     }
 
-    /// Folded, shift and delete are row 4's (`KeyboardLayout.duoBottomRow`), on row 1's
-    /// columns: 123 on q's, the globe on w's, shift on e's, the space bar from r's to u's,
-    /// centred, delete from i's one and a half columns wide, and return to p's right edge.
+    /// Folded, delete is row 4's (`KeyboardLayout.duoBottomRow`) on row 1's columns, while shift
+    /// leads row 3 at column 0 (`KeyboardLayout.duoPutsShiftOnRow3`): 123 on q's, the globe on
+    /// w's, the space bar from e's to u's (5 columns), delete from i's one and a half columns
+    /// wide, and return to p's right edge.
     func testCoverBottomRowHoldsShiftAndDeleteOnRowOnesColumns() throws {
         for (layout, _) in coverLayouts() {
             let gap = layout.metrics.gap
@@ -38,7 +39,7 @@ final class KeyboardDuoCoverTests: XCTestCase {
             let pitch = row1[1].minX - row1[0].minX
             let name = "\(layout.width) pt view"
             let expected: [(kind: KeyKind, column: CGFloat, columns: CGFloat)] = [
-                (.layerSwitch(.numbers), 0, 1), (.globe, 1, 1), (.shift, 2, 1), (.space, 3, 4), (.delete, 7, 1.5), (.returnKey, 8.5, 1.5),
+                (.layerSwitch(.numbers), 0, 1), (.globe, 1, 1), (.space, 2, 5), (.delete, 7, 1.5), (.returnKey, 8.5, 1.5),
             ]
             let row4 = layout.keys.filter { $0.row == 3 }.sorted { $0.frame.minX < $1.frame.minX }
             XCTAssertEqual(row4.map(\.kind), expected.map(\.kind), name)
@@ -48,8 +49,12 @@ final class KeyboardDuoCoverTests: XCTestCase {
                 XCTAssertEqual(frame.width, columns * pitch - gap, accuracy: 0.001, "\(name) \(kind)")
             }
             XCTAssertEqual(try XCTUnwrap(layout.key(.returnKey)).frame.maxX, row1[9].maxX, accuracy: 0.001, name)
-            XCTAssertEqual(try XCTUnwrap(layout.key(.space)).frame.midX, layout.width / 2, accuracy: 0.001, name)
-            XCTAssertTrue(layout.keys.filter { $0.row == 2 }.allSatisfy { $0.character != nil }, "\(name): row 3 is letters only")
+            let row3 = layout.keys.filter { $0.row == 2 }.sorted { $0.frame.minX < $1.frame.minX }
+            let shift = try XCTUnwrap(layout.key(.shift), name)
+            XCTAssertEqual(row3.first, shift, name)
+            XCTAssertEqual(shift.frame.minX, row1[0].minX, accuracy: 0.001, name)
+            XCTAssertEqual(shift.frame.width, row1[0].width, accuracy: 0.001, name)
+            XCTAssertEqual(row3.dropFirst().compactMap(\.character), ["z", "x", "c", "v", "b", "n", "m"], name)
         }
     }
 

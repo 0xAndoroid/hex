@@ -169,11 +169,11 @@ nonisolated enum KeyboardPosture: Equatable, Sendable {
     /// unfolded asks for the joined one. Apple's Split Keyboard preference can't be read.
     var splitsKeyboard: Bool { self == .unfoldedWide }
 
-    /// On the Duo shift and delete leave Apple's row 3 for row 4 in every posture (`duoBottomRow`,
-    /// `buildSplitKeys`), except that Dvorak's shift and the 123/#+= toggle lead row 3 and
-    /// give their row-4 room to the space bar (`duoRow3LeadingKey`).
-    /// Delete keeps one place on every layout, page and field; an iPhone and an iPad keep Apple's
-    /// row 3.
+    /// On the Duo delete leaves Apple's row 3 for row 4 in every posture (`duoBottomRow`,
+    /// `buildSplitKeys`), while shift (per `KeyboardLayout.duoPutsShiftOnRow3`) and the 123/#+=
+    /// toggle lead row 3 at the left edge and give their row-4 room to the space bar
+    /// (`duoRow3LeadingKey`). Delete keeps one place on every layout, page and field; an iPhone
+    /// and an iPad keep Apple's row 3.
     var putsShiftAndDeleteOnBottomRow: Bool { self != .phone }
 
     /// iOS draws a band of its own above a third-party keyboard here, so the strip needs no gap
@@ -995,9 +995,25 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         }
     }
 
-    static func duoRow3LeadingKey(layer: KeyboardLayer, letters: KeyboardLetterLayout) -> (kind: KeyKind, label: String)? {
+    /// Whether a Duo posture places Shift at row 3's left edge (one letter-key wide) instead of
+    /// row 4 next to Space. Kept as a single predicate so narrowing by posture, language, or
+    /// letter layout is a one-line change.
+    static func duoPutsShiftOnRow3(
+        posture: KeyboardPosture,
+        language: KeyboardLanguage,
+        letters: KeyboardLetterLayout
+    ) -> Bool {
+        posture.putsShiftAndDeleteOnBottomRow
+    }
+
+    static func duoRow3LeadingKey(
+        layer: KeyboardLayer,
+        posture: KeyboardPosture,
+        language: KeyboardLanguage,
+        letters: KeyboardLetterLayout
+    ) -> (kind: KeyKind, label: String)? {
         switch layer {
-        case .letters: letters == .dvorak ? (.shift, "shift") : nil
+        case .letters: duoPutsShiftOnRow3(posture: posture, language: language, letters: letters) ? (.shift, "shift") : nil
         case .numbers: (.layerSwitch(.symbols), "#+=")
         case .symbols: (.layerSwitch(.numbers), "123")
         }
@@ -1072,7 +1088,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
 
         let middle = rows[2]
         let count = CGFloat(middle.count)
-        let duoLeadingKey = Self.duoRow3LeadingKey(layer: layer, letters: letters)
+        let duoLeadingKey = Self.duoRow3LeadingKey(layer: layer, posture: posture, language: language, letters: letters)
         if shiftAndDeleteOnBottomRow {
             if let leadingKey = duoLeadingKey, layer != .letters {
                 // Every key on the 123/#+= punctuation row (toggle included) shares the row
@@ -1084,8 +1100,12 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             } else {
                 let startX = centredStart(count: middle.count, keyWidth: lw)
                 if let leadingKey = duoLeadingKey {
-                    add(leadingKey.kind, row: 2, x: startX, w: lw, label: leadingKey.label)
-                    addCharacters(middle.dropFirst(), row: 2, startX: startX + lw + m.gap, keyWidth: lw)
+                    add(leadingKey.kind, row: 2, x: left, w: lw, label: leadingKey.label)
+                    if letters == .dvorak {
+                        addCharacters(middle.dropFirst(), row: 2, startX: startX + lw + m.gap, keyWidth: lw)
+                    } else {
+                        addCharacters(middle, row: 2, startX: startX, keyWidth: lw)
+                    }
                 } else {
                     addCharacters(middle, row: 2, startX: startX, keyWidth: lw)
                 }
@@ -1325,7 +1345,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
 /// (iOS 27.2 simulator, 801 pt keyboard): 46.3 pt keycaps on a 57 pt pitch, 123 66.7 pt, globe
 /// and emoji 40.7 pt, return 66 pt; each half starts at the keyboard's side, the middle (about
 /// 220 pt) holds no key, and its predictions sit over the right half. Hex keeps those sizes,
-/// moves delete (and shift, except on Dvorak) to row 4 one key wide, and keeps equal-length rows
+/// moves delete to row 4 one key wide (and shift to row 3's left edge), and keeps equal-length rows
 /// aligned as a grid (`KeyboardLayout.buildSplitKeys`).
 nonisolated struct SplitGeometry: Equatable, Sendable {
     static let keyWidth: CGFloat = 46.3

@@ -24,7 +24,7 @@ extension KeyboardLayout {
         typealias G = SplitGeometry
         let rows = characterRows(for: layer, language: language, letters: letters, noComma: noCommaKey)
         let shiftedSymbols = layer == .letters ? letters.shiftedSymbols : [:]
-        let leadingKey = Self.duoRow3LeadingKey(layer: layer, letters: letters)
+        let leadingKey = Self.duoRow3LeadingKey(layer: layer, posture: .unfoldedWide, language: language, letters: letters)
         let left = inset + m.side
         let right = width - inset - m.side
         let p = G.pitch
@@ -44,10 +44,12 @@ extension KeyboardLayout {
         func addRow(_ chars: [String], row: Int, inset: CGFloat = 0) -> (CGFloat, CGFloat) {
             let (l, r) = G.halves(chars)
             let rowLeadingKey = row == 2 ? leadingKey : nil
-            let leftChars = rowLeadingKey?.kind == .shift ? l.dropFirst() : l[...]
-            let firstCharColumn = rowLeadingKey == nil ? 0 : 1
+            let replacesFirstChar = rowLeadingKey?.kind == .shift && letters == .dvorak
+            let prependsOnZeroInset = rowLeadingKey != nil && rowLeadingKey?.kind != .shift
+            let leftChars = replacesFirstChar ? l.dropFirst() : l[...]
+            let firstCharColumn = (replacesFirstChar || prependsOnZeroInset) ? 1 : 0
             if let key = rowLeadingKey {
-                add(key.kind, row: row, x: left + inset, w: G.keyWidth, label: key.label, rightHalf: false)
+                add(key.kind, row: row, x: left, w: G.keyWidth, label: key.label, rightHalf: false)
             }
             for (i, ch) in leftChars.enumerated() {
                 add(.character(ch), row: row, x: left + inset + CGFloat(i + firstCharColumn) * p, w: G.keyWidth, label: ch, rightHalf: false, shifted: shiftedSymbols[ch])
