@@ -286,7 +286,13 @@ impl Feature {
                 "Each time you say the phrase in a normal dictation (\"my clipboard\" by default, at least two words), Hex puts the clipboard's text there in double quotes after processing and before it pastes, and Paste Last and History keep the same text. An empty clipboard leaves the words as spoken; raw and API output are left alone"
             }
             Self::MeetingMicrophoneMute => {
-                "Mute Hex's microphone while a meeting records: the call's audio keeps recording and transcribing, and the microphone's packets stay in place as silence until you unmute (macOS)"
+                "Mute Hex's microphone while a meeting records, from the recording capsule, the Meetings pane, or the menu bar: the call's audio keeps recording and transcribing, and the microphone's packets stay in place as silence until you unmute (macOS)"
+            }
+            Self::MeetingImportCli => {
+                "hex meetings import <file> hands a WAV, M4A, MP3, AIFF, or CAF file to the running Hex, which imports it exactly as Meetings › Import audio… does: transcribed locally with your speech model, then summarized and exported like any meeting. --title names the meeting, --started-at places it in the list (the file's creation time by default), and --json prints the new meeting's id. Off, only the Import audio… button imports (macOS)"
+            }
+            Self::MeetingPause => {
+                "Pause a meeting recording from its capsule without ending it: until Resume, both the microphone and the call's audio stay in place as silence, so nothing said reaches the transcript, and the recording carries on as one meeting with one transcript (macOS)"
             }
             Self::MeetingAudioSource => {
                 "Record one app or one output device in a meeting instead of all computer audio (labs.meeting_audio_source_choice); a chosen source that isn't playing records silence until it returns"
@@ -319,7 +325,7 @@ impl Feature {
                 "Start a meeting recording when idle, or stop and transcribe the active one, with a keyboard shortcut (meetings.hotkey)"
             }
             Self::UnifiedCapture => {
-                "With Screenshots on, the screenshot and record shortcuts open one picker with a bar under the menu bar: Screenshot or Record, and Area, Window, or Full screen. Nothing dims until you drag. Holding Shift alone closes the picker and starts an Annotate capture of the window under the pointer, drawing at once. Dragging a card from the corner shows a Trash target beside the stack. Off, the picker, the recording toolbar, and the cards work as before (macOS)"
+                "With Screenshots on, the screenshot and record shortcuts open one picker with a bar under the menu bar: Screenshot or Record, and Area, Window, or Full screen. Nothing dims until you drag. Holding Shift alone closes the picker and starts an Annotate capture of the window under the pointer, drawing at once. Off, the picker and recording toolbar work as before (macOS)"
             }
             Self::MeetAppSpeakerNames => {
                 "With Speaker names on, a meeting recorded while Chrome, Edge or Brave holds the microphone reads the installed Google Meet app's own window (never a browser tab) through UI Automation every half second, and names remote speakers from who it marks as speaking, as Speaker names does for Slack huddles. Meet shows no account ids, so two remote people with the same name count as one. Off, no Meet window is read (Windows)"
@@ -391,6 +397,7 @@ impl Feature {
             Self::LocalOcr => {
                 "Read text from the focused window screenshot with local OCR and add it as dictation context. On Linux this works on X11, Sway 1.12+ or compatible wlroots, and KDE; GNOME, Hyprland, Niri, and unknown desktops are unsupported. On macOS, this requires Screen Recording permission"
             }
+            Self::KeyboardShortcuts => "List available shortcuts. Requires New settings window.",
         }
     }
 }

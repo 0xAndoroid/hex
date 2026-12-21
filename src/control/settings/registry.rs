@@ -838,7 +838,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.unified_capture",
         Kind::Bool,
-        "Labs: with Screenshots on, use one capture bar for screenshots and recordings, Shift to annotate, and a Trash target for cards. Dev builds include this with Screenshots regardless of this saved switch (macOS)",
+        "Labs: with Screenshots on, use one capture bar for screenshots and recordings and hold Shift to annotate. Dev builds include this with Screenshots regardless of this saved switch (macOS)",
     ),
     key(
         "labs.annotate_shortcut_pastes",
@@ -879,6 +879,11 @@ pub(super) const KEYS: &[Key] = &[
         "labs.meeting_microphone_mute",
         Kind::Bool,
         "Labs: while a meeting records, Mute microphone leaves Hex's microphone out of the recording and Unmute microphone puts it back; the call's own audio keeps recording and transcribing (macOS)",
+    ),
+    key(
+        "labs.meeting_pause",
+        Kind::Bool,
+        "Labs: while a meeting records, Pause in the recording capsule leaves both the microphone and the call's audio out of the recording until Resume, and the recording carries on as the same meeting (macOS)",
     ),
     key(
         "labs.meeting_radar",
@@ -1082,6 +1087,11 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: meetings.hotkey starts a meeting recording when idle and stops the active one when recording",
     ),
     key(
+        "labs.meeting_import_cli",
+        Kind::Bool,
+        "Labs: hex meetings import <file> hands an audio file to the running Hex, which transcribes, summarizes, and exports it as a meeting as Meetings › Import audio… does (macOS)",
+    ),
+    key(
         "labs.meeting_retranscribe",
         Kind::Bool,
         "Labs: a finished meeting's saved audio can be transcribed again in another language, keeping the old transcript to restore (hex meetings retranscribe)",
@@ -1110,6 +1120,11 @@ pub(super) const KEYS: &[Key] = &[
         "labs.local_ocr",
         Kind::Bool,
         "Labs: read text from the focused window screenshot locally and add it as dictation context",
+    ),
+    key(
+        "labs.keyboard_shortcuts",
+        Kind::Bool,
+        "Labs: a read-only Shortcuts pane lists every available keyboard shortcut in one place (dev builds)",
     ),
     key(
         "meetings.enabled",

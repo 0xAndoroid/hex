@@ -27,6 +27,14 @@ use super::macos_recording::{offset_ms, start_recording};
 #[cfg(test)]
 use super::macos_recording::{recording_long_edge, recording_plan, source_among};
 
+#[path = "macos/private_windows.rs"]
+mod private_windows;
+
+use private_windows::{WindowExclusion, private_target_error};
+pub use private_windows::{
+    is_private_excluded, private_excluded_windows, set_private_excluded_windows,
+};
+
 pub fn main_display_id() -> u32 {
     unsafe { CGMainDisplayID() }
 }
@@ -354,11 +362,14 @@ pub fn discover_target_at(window_query: Option<&str>, point: Option<[f64; 2]>) -
     objc2::rc::autoreleasepool(|_| {
         let frontmost = frontmost_app_info();
         let screens = crate::screens::displays();
+
+        let private_excluded = private_excluded_windows();
         if let Ok(content) = SCShareableContent::get() {
             if let Some(query) = window_query {
                 let q = query.to_lowercase();
                 if let Some(win) = content.windows().into_iter().find(|w| {
-                    w.is_on_screen()
+                    !private_excluded.contains(&w.window_id())
+                        && w.is_on_screen()
                         && w.window_layer() == 0
                         && (w
                             .title()
@@ -390,7 +401,8 @@ pub fn discover_target_at(window_query: Option<&str>, point: Option<[f64; 2]>) -
                     .windows()
                     .into_iter()
                     .filter(|w| {
-                        w.is_on_screen()
+                        !private_excluded.contains(&w.window_id())
+                            && w.is_on_screen()
                             && (0..=101).contains(&w.window_layer())
                             && w.owning_application()
                                 .as_ref()
@@ -508,9 +520,66 @@ fn display_of(screens: &[crate::screens::Screen], rect: [f64; 4]) -> (u32, f64) 
     )
 }
 
+fn selectable_window(
+    id: u32,
+    layer: i32,
+    size: (f64, f64),
+    on_screen: bool,
+    owner: Option<(i32, &str)>,
+    our_pid: i32,
+    allowed_own_window: Option<u32>,
+) -> bool {
+    let (width, height) = size;
+    let normal = layer == 0 && width >= 80.0 && height >= 80.0;
+    // Hex's own floating chrome (the full-display picker overlay, HUD, capsules)
+    // is never a target, matching what the display path excludes, except for one
+    // exact own panel explicitly allowed for still window picks.
+    let panel = (1..crate::windows::PANEL_LAYER_MAX).contains(&layer)
+        && width >= 120.0
+        && height >= 80.0
+        && owner.is_some_and(|(pid, app)| {
+            (pid != our_pid || allowed_own_window == Some(id))
+                && !crate::windows::is_passive_system_owner(app)
+                && !crate::windows::is_system_prompt_owner(app)
+        });
+    on_screen && (normal || panel) && owner.is_some()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn selectable_window_excluding(
+    id: u32,
+    layer: i32,
+    size: (f64, f64),
+    on_screen: bool,
+    owner: Option<(i32, &str)>,
+    our_pid: i32,
+    allowed_own_window: Option<u32>,
+    private_excluded: &[u32],
+) -> bool {
+    !private_excluded.contains(&id)
+        && selectable_window(
+            id,
+            layer,
+            size,
+            on_screen,
+            owner,
+            our_pid,
+            allowed_own_window,
+        )
+}
+
 /// Lists all on-screen normal (`window_layer == 0`) windows, and substantive floating panels (a
 /// picker, an accessory app's card), in front-to-back order for the Window picker.
 pub fn list_selectable_windows() -> Vec<TargetInfo> {
+    list_selectable_windows_with_allowed_own(None)
+}
+
+/// [`list_selectable_windows`], also admitting the exact own-process window
+/// `allowed_own_window` when it meets the same panel layer, bounds and owner rules. Every
+/// other own-process floating panel stays unavailable.
+pub fn list_selectable_windows_with_allowed_own(
+    allowed_own_window: Option<u32>,
+) -> Vec<TargetInfo> {
     objc2::rc::autoreleasepool(|_| {
         let Ok(content) = SCShareableContent::get() else {
             return Vec::new();
@@ -518,24 +587,28 @@ pub fn list_selectable_windows() -> Vec<TargetInfo> {
         let screens = crate::screens::displays();
         let our_pid = std::process::id() as i32;
 
+        let private_excluded = private_excluded_windows();
+
         crate::windows::in_z_order(content.windows(), &raw_windows_now(), |w| w.window_id())
             .into_iter()
             .filter(|w| {
                 let f = w.frame();
-                let layer = w.window_layer();
-                let normal = layer == 0 && f.size.width >= 80.0 && f.size.height >= 80.0;
-                // Hex's own floating chrome (the full-display picker overlay, HUD, capsules)
-                // is never a target, matching what the display path excludes.
-                let panel = (1..crate::windows::PANEL_LAYER_MAX).contains(&layer)
-                    && f.size.width >= 120.0
-                    && f.size.height >= 80.0
-                    && w.owning_application().as_ref().is_some_and(|a| {
-                        let app = a.application_name();
-                        a.process_id() != our_pid
-                            && !crate::windows::is_passive_system_owner(&app)
-                            && !crate::windows::is_system_prompt_owner(&app)
-                    });
-                w.is_on_screen() && (normal || panel) && w.owning_application().is_some()
+                let owner = w.owning_application();
+                let app = owner
+                    .as_ref()
+                    .map(|a| a.application_name())
+                    .unwrap_or_default();
+                let fact = owner.as_ref().map(|a| (a.process_id(), app.as_str()));
+                selectable_window_excluding(
+                    w.window_id(),
+                    w.window_layer(),
+                    (f.size.width, f.size.height),
+                    w.is_on_screen(),
+                    fact,
+                    our_pid,
+                    allowed_own_window,
+                    &private_excluded,
+                )
             })
             .map(|w| {
                 let f = w.frame();
@@ -721,29 +794,37 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
     let mut last_allowed = crate::ALLOWED_OWN_WINDOW.load(Ordering::Acquire);
     let initial_excluded = hidden(last_shown);
     let initial_always_excluded = always();
+
+    let initial_private_excluded = private_excluded_windows();
+    let blocked_private_target = private_target_error(&sampler_target, &initial_private_excluded);
     let (mut recording, mut filter_and_config, shot_edge) = objc2::rc::autoreleasepool(|_| {
         let content = shareable_content();
         let recording = match (content.as_ref(), video_output_path) {
             (Some(content), Some(path)) => {
-                let exclude = exclusions(
-                    content,
-                    &initial_excluded,
-                    &initial_always_excluded,
-                    !last_shown,
-                    last_allowed,
-                );
-                match start_recording(
-                    content,
-                    &sampler_target,
-                    region_rect(&sampler_target),
-                    path,
-                    exclude,
-                    movie_quality,
-                ) {
-                    Ok(started) => Some(started),
-                    Err(error) => {
-                        record_failure(error);
-                        None
+                if let Some(error) = blocked_private_target {
+                    record_failure(error.to_owned());
+                    None
+                } else {
+                    let exclude = exclusions(
+                        content,
+                        &initial_excluded,
+                        &initial_always_excluded,
+                        !last_shown,
+                        last_allowed,
+                    );
+                    match start_recording(
+                        content,
+                        &sampler_target,
+                        region_rect(&sampler_target),
+                        path,
+                        exclude,
+                        movie_quality,
+                    ) {
+                        Ok(started) => Some(started),
+                        Err(error) => {
+                            record_failure(error);
+                            None
+                        }
                     }
                 }
             }
@@ -780,6 +861,8 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
         .unwrap_or_else(Instant::now);
     let mut last_excluded = initial_excluded.clone();
     let mut last_always_excluded = initial_always_excluded.clone();
+    let mut last_private_excluded = initial_private_excluded;
+
     let mut prompts = SystemPrompts::new(&sampler_target);
     while !thread_stopping.load(Ordering::Acquire) {
         if let Some((ref mut rec, _)) = recording
@@ -794,6 +877,7 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
             let shown = own_windows_recorded.load(Ordering::Acquire);
             let allowed = crate::ALLOWED_OWN_WINDOW.load(Ordering::Acquire);
             let cur_always_excluded = always();
+            let cur_private_excluded = private_excluded_windows();
             let mut cur_excluded = hidden(shown);
             if prompts.check(started_at) && sample_candidates {
                 thread_frames
@@ -804,11 +888,13 @@ pub(super) fn run_sampler(sampler: Sampler) -> Option<super::Movie> {
             cur_excluded.extend(&prompts.ids);
             if cur_excluded != last_excluded
                 || cur_always_excluded != last_always_excluded
+                || cur_private_excluded != last_private_excluded
                 || shown != last_shown
                 || allowed != last_allowed
             {
                 last_excluded.clone_from(&cur_excluded);
                 last_always_excluded.clone_from(&cur_always_excluded);
+                last_private_excluded = cur_private_excluded;
                 last_shown = shown;
                 last_allowed = allowed;
                 prompts.hidden = sck_lists_windows(&prompts.ids);
@@ -901,21 +987,25 @@ fn excluded_windows(
     allowed_own_window: u32,
 ) -> Vec<SCWindow> {
     let our_pid = std::process::id() as i32;
+
+    let private_excluded = private_excluded_windows();
+    let rules = WindowExclusion {
+        our_pid,
+        excluded_ids: excluded_window_ids,
+        always_excluded,
+        private_excluded: &private_excluded,
+        own_chrome,
+        allowed_own_window,
+    };
     content
         .windows()
         .into_iter()
         .filter(|w| {
-            let wid = w.window_id();
-            if allowed_own_window != 0 && wid == allowed_own_window {
-                return false;
-            }
-            always_excluded.contains(&wid)
-                || excluded_window_ids.contains(&wid)
-                || (own_chrome
-                    && w.owning_application()
-                        .as_ref()
-                        .is_some_and(|a| a.process_id() == our_pid)
-                    && w.window_layer() != 0)
+            rules.excludes(
+                w.window_id(),
+                || w.owning_application().map(|app| app.process_id()),
+                w.window_layer(),
+            )
         })
         .collect()
 }
@@ -950,6 +1040,9 @@ fn screenshot_filter(
     own_chrome: bool,
     allowed_own_window: u32,
 ) -> Option<SCContentFilter> {
+    if private_target_error(target, &private_excluded_windows()).is_some() {
+        return None;
+    }
     if let Some(window_id) = target.window_id
         && let Some(window) = content
             .windows()
@@ -1335,6 +1428,164 @@ mod tests {
         // A display with only chrome has no app window: the caller falls back to the frontmost.
         let chrome = [window(25, [0.0, 0.0, 100.0, 40.0], "Control Center")];
         assert_eq!(display_window(&chrome, Some([10.0, 10.0]), display), None);
+    }
+
+    #[test]
+    fn selectable_windows_allow_only_the_exact_permitted_own_panel() {
+        let hex = 9;
+        let own = Some((hex, "Hex"));
+        // A normal own window (Hex's Settings) stays selectable.
+        assert!(selectable_window(
+            1,
+            0,
+            (800.0, 600.0),
+            true,
+            own,
+            hex,
+            None
+        ));
+        // Hex's own floating panels stay excluded without an exact allowance.
+        assert!(!selectable_window(
+            2,
+            27,
+            (1140.0, 760.0),
+            true,
+            own,
+            hex,
+            None
+        ));
+        // The exact permitted Capture History panel is admitted.
+        assert!(selectable_window(
+            2,
+            27,
+            (1140.0, 760.0),
+            true,
+            own,
+            hex,
+            Some(2)
+        ));
+        // Any other own panel, layer ceiling, bounds, on-screen and owner still apply.
+        assert!(!selectable_window(
+            3,
+            27,
+            (1140.0, 760.0),
+            true,
+            own,
+            hex,
+            Some(2)
+        ));
+        assert!(!selectable_window(
+            2,
+            101,
+            (1140.0, 760.0),
+            true,
+            own,
+            hex,
+            Some(2)
+        ));
+        assert!(!selectable_window(
+            2,
+            27,
+            (119.0, 760.0),
+            true,
+            own,
+            hex,
+            Some(2)
+        ));
+        assert!(!selectable_window(
+            2,
+            27,
+            (1140.0, 79.0),
+            true,
+            own,
+            hex,
+            Some(2)
+        ));
+        assert!(!selectable_window(
+            2,
+            27,
+            (1140.0, 760.0),
+            false,
+            own,
+            hex,
+            Some(2)
+        ));
+        assert!(!selectable_window(
+            2,
+            27,
+            (1140.0, 760.0),
+            true,
+            None,
+            hex,
+            Some(2)
+        ));
+        // Another app's substantive panel still passes; passive system owners do not.
+        assert!(selectable_window(
+            4,
+            25,
+            (300.0, 200.0),
+            true,
+            Some((42, "Deadbolt")),
+            hex,
+            Some(2)
+        ));
+        assert!(!selectable_window(
+            5,
+            25,
+            (300.0, 200.0),
+            true,
+            Some((42, "Dock")),
+            hex,
+            Some(2)
+        ));
+    }
+
+    #[test]
+    fn hud_windows_are_never_selectable_window_targets() {
+        let hex = 9;
+        let own = Some((hex, "Hex"));
+        let (hud, history) = (40, 41);
+
+        assert!(!selectable_window_excluding(
+            hud,
+            27,
+            (1140.0, 760.0),
+            true,
+            own,
+            hex,
+            Some(hud),
+            &[hud]
+        ));
+        assert!(!selectable_window_excluding(
+            hud,
+            0,
+            (800.0, 600.0),
+            true,
+            own,
+            hex,
+            None,
+            &[hud]
+        ));
+        assert!(selectable_window_excluding(
+            history,
+            27,
+            (1140.0, 760.0),
+            true,
+            own,
+            hex,
+            Some(history),
+            &[hud]
+        ));
+        assert!(selectable_window_excluding(
+            42,
+            0,
+            (800.0, 600.0),
+            true,
+            Some((42, "Notes")),
+            hex,
+            None,
+            &[hud]
+        ));
     }
 
     #[test]
