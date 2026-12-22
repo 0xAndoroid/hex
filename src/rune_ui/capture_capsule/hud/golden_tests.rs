@@ -21,28 +21,36 @@ enum Scene {
     Setup,
     Options,
     MicMenu,
+    CameraMenu,
+    CameraFrame,
+    Prompt,
     Selection,
     Live,
     Discard,
+    Processing,
 }
 
 impl Scene {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 10] = [
         Self::Setup,
         Self::Options,
         Self::MicMenu,
+        Self::CameraMenu,
+        Self::CameraFrame,
+        Self::Prompt,
         Self::Selection,
         Self::Live,
         Self::Discard,
+        Self::Processing,
     ];
 
     fn size(self) -> (f32, f32) {
         match self {
             Self::Setup => (308.0, 244.0),
-            Self::Options => (600.0, 480.0),
-            Self::MicMenu => (560.0, 244.0),
-            Self::Selection => (480.0, 360.0),
-            Self::Live | Self::Discard => (400.0, 124.0),
+            Self::Options | Self::CameraFrame => (600.0, 480.0),
+            Self::MicMenu | Self::CameraMenu => (560.0, 244.0),
+            Self::Prompt | Self::Selection => (480.0, 360.0),
+            Self::Live | Self::Discard | Self::Processing => (400.0, 124.0),
         }
     }
 
@@ -52,9 +60,13 @@ impl Scene {
             Self::Setup => "setup",
             Self::Options => "options",
             Self::MicMenu => "mic-menu",
+            Self::CameraMenu => "camera-menu",
+            Self::CameraFrame => "camera-frame",
+            Self::Prompt => "prompt",
             Self::Selection => "selection",
             Self::Live => "live",
             Self::Discard => "discard",
+            Self::Processing => "processing",
         }
     }
 }
@@ -124,13 +136,21 @@ fn fixture(scene: Scene) -> Fixture {
         safe_top: 0.0,
     };
     let mut hud = HudSnapshot::new(1, RecordKind::Area, HudSelection::area(display, bounds));
+    hud.devices.camera_available = true;
+    hud.devices.cameras = vec!["camera-1".into(), "camera-2".into()];
+    hud.devices.camera_labels = vec!["Built-in camera".into(), "Studio camera".into()];
     match scene {
         Scene::Setup => {}
         Scene::MicMenu => {
             hud.devices.microphone = "Studio microphone".into();
             hud.devices.microphones = vec![hud.devices.microphone.clone()];
         }
-        Scene::Options => hud.set_show_shortcuts(false),
+        Scene::CameraMenu => {
+            hud.devices.camera = "camera-2".into();
+            hud.devices.camera_on = true;
+        }
+        Scene::Options | Scene::CameraFrame => hud.set_show_shortcuts(false),
+        Scene::Prompt => hud.selection = HudSelection::empty_area(display),
         Scene::Selection => {
             hud.selection.frame = [40.0, 32.0, 400.0, 260.0];
             hud.devices.system_audio = true;
@@ -143,8 +163,13 @@ fn fixture(scene: Scene) -> Fixture {
                 host_ns: 1_000_000_000,
             });
         }
-        Scene::Live | Scene::Discard => {
-            hud.phase = HudPhase::Recording;
+        Scene::Live | Scene::Discard | Scene::Processing => {
+            hud.phase = if scene == Scene::Processing {
+                HudPhase::Processing
+            } else {
+                HudPhase::Recording
+            };
+            hud.devices.camera_on = true;
             hud.timer_start_host_ns = Some(3_000_000_000);
             hud.confirming_discard = scene == Scene::Discard;
         }
@@ -157,7 +182,7 @@ fn fixture(scene: Scene) -> Fixture {
         live: LiveState::default(),
     };
     host.setup.sync(&host.hud);
-    if host.hud.phase == HudPhase::Recording {
+    if matches!(host.hud.phase, HudPhase::Recording | HudPhase::Processing) {
         let snapshot = host.hud.clone();
         live::poll(
             &mut host,
@@ -175,13 +200,16 @@ fn view(host: &Fixture, cx: &mut Cx<Fixture>) -> El {
     let (w, h) = host.scene.size();
     let root = el().size(w, h).fill(p.k.c.layer_01);
     match host.scene {
-        Scene::Selection => root.child(selection::view(p, host, true)),
-        Scene::Live | Scene::Discard => {
+        Scene::Prompt => root
+            .child(selection::view(p, host, None, true))
+            .child(setup_view::view(p, host, [0.0, 0.0], true)),
+        Scene::Selection => root.child(selection::view(p, host, None, true)),
+        Scene::Live | Scene::Discard | Scene::Processing => {
             root.child(live_view::view::<Fixture>(p, &host.hud, &host.live))
         }
-        Scene::Setup | Scene::Options | Scene::MicMenu => {
+        Scene::Setup | Scene::Options | Scene::MicMenu | Scene::CameraMenu | Scene::CameraFrame => {
             // Frame just the panel and its menu, leaving space for the shadow.
-            let y = if host.scene == Scene::Options {
+            let y = if matches!(host.scene, Scene::Options | Scene::CameraFrame) {
                 80.0
             } else {
                 24.0
@@ -213,8 +241,9 @@ fn runtime(scene: Scene, dark: bool) -> Runtime<Fixture> {
     );
     rt.frame(0.0);
     let trigger = match scene {
-        Scene::Options => Some(("hud-options", MenuKind::Options)),
+        Scene::Options | Scene::CameraFrame => Some(("hud-options", MenuKind::Options)),
         Scene::MicMenu => Some(("hud-choose-mic", MenuKind::Microphone)),
+        Scene::CameraMenu => Some(("hud-choose-camera", MenuKind::Camera)),
         _ => None,
     };
     if let Some((key, kind)) = trigger {
@@ -225,6 +254,16 @@ fn runtime(scene: Scene, dark: bool) -> Runtime<Fixture> {
         rt.pointer_move(0.0, 0.0);
         rt.frame(0.0);
         assert_eq!(rt.state.menu.map(|menu| menu.kind), Some(kind));
+        if scene == Scene::CameraFrame {
+            rt.settle_all();
+            rt.frame(0.0);
+            let (x, y) = rt.find("hud-menu-item-5").unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.pointer_move(0.0, 0.0);
+            rt.frame(0.0);
+        }
     }
     rt.settle_all();
     rt.frame(0.0);
@@ -239,20 +278,8 @@ fn check_layout(scene: Scene, elements: &[ElementInfo]) {
     };
     let get = |key: &str| find(key).unwrap_or_else(|| panic!("{scene:?}: missing {key}"));
     let visible = |key: &str| find(key).is_some_and(|e| e.opacity > 0.0);
-    // The goldens cover the crossed-out glyph; Rune exposes the control's
-    // disabled state and accessible name independently of the icon artwork.
-    let unavailable = |key: &str| {
-        let camera = get(key);
-        assert!(visible(key) && camera.disabled, "{scene:?}: {key}");
-        assert_eq!(
-            camera.accessible_name.as_deref(),
-            Some(tr("Camera unavailable"))
-        );
-    };
-    assert!(find("hud-camera-preview").is_none());
-    assert!(find("hud-choose-camera").is_none());
     match scene {
-        Scene::Setup | Scene::Options | Scene::MicMenu => {
+        Scene::Setup | Scene::Options | Scene::MicMenu | Scene::CameraMenu | Scene::CameraFrame => {
             let panel = get("hud-setup");
             assert_eq!(&panel.rect[2..], &[260.0, 196.0]);
             assert_eq!(panel.radius, 18.0);
@@ -260,12 +287,20 @@ fn check_layout(scene: Scene, elements: &[ElementInfo]) {
             assert_eq!(get("hud-mic").rect[3], 48.0);
             assert_eq!(&get("hud-record").rect[2..], &[260.0, 50.0]);
             assert!(visible("hud-clicks"));
-            assert_eq!(visible("hud-keys"), scene != Scene::Options);
+            assert_eq!(
+                visible("hud-keys"),
+                !matches!(scene, Scene::Options | Scene::CameraFrame)
+            );
+            assert!(visible("hud-choose-camera"));
             assert_eq!(visible("hud-menu"), scene != Scene::Setup);
             match scene {
                 Scene::Setup => {
-                    unavailable("hud-camera");
-                    for key in ["hud-clicks", "hud-keys"] {
+                    assert!(!get("hud-camera").disabled);
+                    assert_eq!(
+                        get("hud-choose-camera").accessible_name.as_deref(),
+                        Some(tr("Choose camera"))
+                    );
+                    for key in ["hud-camera", "hud-clicks", "hud-keys"] {
                         let dot = elements
                             .iter()
                             .find(|e| e.path.contains(key) && e.key.as_deref() == Some("dot"))
@@ -293,7 +328,45 @@ fn check_layout(scene: Scene, elements: &[ElementInfo]) {
                         Some("Studio microphone")
                     );
                 }
+                Scene::CameraMenu => {
+                    assert_eq!(get("hud-menu").rect, [292.0, 68.0, 244.0, 168.0]);
+                    assert_eq!(
+                        get("hud-menu-item-3").label.as_deref(),
+                        Some("Studio camera")
+                    );
+                }
+                Scene::CameraFrame => {
+                    assert!(visible("hud-option-page"));
+                    for (key, name) in [
+                        ("hud-menu-item-1", "Circle"),
+                        ("hud-menu-item-2", "Square"),
+                        ("hud-menu-item-3", "Portrait"),
+                    ] {
+                        assert_eq!(get(key).label.as_deref(), Some(tr(name)));
+                    }
+                }
                 _ => unreachable!(),
+            }
+        }
+        Scene::Prompt => {
+            assert_eq!(get("hud-dim").rect, [0.0, 0.0, 480.0, 360.0]);
+            let pill = get("hud-prompt");
+            let [x, y, w, h] = pill.rect;
+            assert_eq!([x + w / 2.0, y + h / 2.0], [240.0, 180.0]);
+            assert_eq!(pill.radius, h / 2.0);
+            assert_eq!(
+                pill.label.as_deref(),
+                Some(tr("Drag to select an area to record"))
+            );
+            assert!(visible("hud-drag"));
+            for key in [
+                "hud-outline",
+                "hud-readout",
+                "hud-levels",
+                "hud-setup",
+                "hud-record",
+            ] {
+                assert!(find(key).is_none(), "{key}");
             }
         }
         Scene::Selection => {
@@ -317,13 +390,17 @@ fn check_layout(scene: Scene, elements: &[ElementInfo]) {
             }
         }
         Scene::Live | Scene::Discard => {
-            assert_eq!(get("hud-live").rect, [27.0, 26.0, 346.0, 44.0]);
-            assert_eq!(get("hud-finish").rect, [27.0, 26.0, 100.0, 44.0]);
-            assert_eq!(get("hud-grip").rect, [347.0, 26.0, 26.0, 44.0]);
+            assert_eq!(get("hud-live").rect, [27.0, 68.0, 346.0, 44.0]);
+            assert_eq!(get("hud-finish").rect, [27.0, 68.0, 100.0, 44.0]);
+            assert_eq!(get("hud-grip").rect, [347.0, 68.0, 26.0, 44.0]);
             assert!(elements.iter().any(|e| e.text.as_deref() == Some("1:23")));
             let discard = scene == Scene::Discard;
             if !discard {
-                unavailable("hud-live-camera");
+                assert!(find("hud-choose-camera").is_none());
+                assert_eq!(
+                    get("hud-live-camera").accessible_name.as_deref(),
+                    Some(tr("Turn camera off"))
+                );
             }
             for key in ["hud-discard", "hud-keep", "hud-live-decision"] {
                 assert_eq!(visible(key), discard, "{key}");
@@ -335,6 +412,24 @@ fn check_layout(scene: Scene, elements: &[ElementInfo]) {
                 }
             }
         }
+        Scene::Processing => {
+            let pill = get("hud-processing");
+            assert_eq!(pill.role, "status");
+            assert_eq!(pill.accessible_name.as_deref(), Some(tr("Processing…")));
+            assert_eq!(pill.rect[1], 68.0);
+            assert_eq!(pill.rect[3], 44.0);
+            assert!((pill.rect[0] + pill.rect[2] * 0.5 - 200.0).abs() < 0.5);
+            assert!((pill.radius - 14.0).abs() < 0.001, "radius {}", pill.radius);
+            for key in [
+                "hud-live",
+                "hud-finish",
+                "hud-selection",
+                "hud-camera-preview",
+                "hud-ink",
+            ] {
+                assert!(find(key).is_none(), "{key}");
+            }
+        }
     }
 }
 
@@ -344,6 +439,45 @@ fn hud_layout_and_visibility() {
         for dark in [false, true] {
             check_layout(scene, &runtime(scene, dark).elements());
         }
+    }
+}
+
+#[test]
+fn processing_host_renders_only_the_processing_pill() {
+    let bounds = [0.0, 0.0, 400.0, 124.0];
+    let display = HudDisplay {
+        id: 1,
+        frame: bounds,
+        visible_frame: bounds,
+        scale: SCALE,
+        safe_top: 0.0,
+    };
+    let mut hud = HudSnapshot::new(
+        1,
+        RecordKind::Area,
+        HudSelection::area(display, [20.0, 20.0, 200.0, 80.0]),
+    );
+    hud.phase = HudPhase::Processing;
+    hud.devices.camera_on = true;
+    hud.effects.draw = true;
+    let host = super::host::Host::fixture(hud, 100);
+    let mut rt = Runtime::new(
+        host,
+        super::host::view,
+        (400.0, 124.0),
+        Env::new(false, SCALE),
+    );
+    rt.frame(0.0);
+    assert!(rt.find("hud-processing").is_some());
+    for key in [
+        "hud-selection",
+        "hud-dim",
+        "hud-outline",
+        "hud-camera-preview",
+        "hud-ink",
+        "hud-live",
+    ] {
+        assert!(rt.find(key).is_none(), "{key}");
     }
 }
 

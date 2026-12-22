@@ -1,10 +1,13 @@
-use super::super::contract::{HudDisplay, HudOptions, HudSelection, HudVisibility};
+use super::super::contract::{HudCameraFrame, HudDisplay, HudOptions, HudSelection, HudVisibility};
 use super::*;
 use crate::app_settings::{MaxResolution, RecordKind, RecordingCodec, RecordingQuality};
 use rune::{Cx, Env, KeyEvent, Mods, Runtime};
 
 const BOUNDS: [f32; 4] = [0.0, 0.0, 960.0, 700.0];
 const PANEL: [f32; 4] = [320.0, 160.0, 260.0, 196.0];
+const CLICKS_ITEM: usize = Page::ALL.len() + 1;
+const KEYS_ITEM: usize = Page::ALL.len() + 2;
+const RESTORE_ITEM: usize = Page::ALL.len() + 3;
 
 struct Fixture {
     menu: Option<Menu>,
@@ -23,6 +26,8 @@ impl MenuHost for Fixture {
                 HudAction::Option(value) => self.snapshot.apply_option(*value),
                 HudAction::ShowClicks(on) => self.snapshot.set_show_clicks(*on),
                 HudAction::ShowShortcuts(on) => self.snapshot.set_show_shortcuts(*on),
+                HudAction::ClickHighlights(on) => self.snapshot.set_clicks(*on),
+                HudAction::Keystrokes(on) => self.snapshot.set_keystrokes(*on),
                 HudAction::Device(_) => (),
                 other => panic!("unexpected menu action: {other:?}"),
             }
@@ -84,6 +89,13 @@ fn focused(rt: &Runtime<Fixture>) -> String {
         .find(|e| e.focused)
         .and_then(|e| e.key)
         .unwrap()
+}
+
+fn focus_item(rt: &mut Runtime<Fixture>, index: usize) {
+    key(rt, Key::Home);
+    for _ in 0..index {
+        key(rt, Key::Down);
+    }
 }
 
 #[test]
@@ -193,33 +205,252 @@ fn device_choice_closes_and_live_never_mounts_the_menu() {
 }
 
 #[test]
-fn visibility_and_restore_never_enable_capture() {
+fn camera_choices_send_ids_and_never_display_missing_or_duplicate_ids() {
+    let mut rt = open(MenuKind::Camera, false);
+    rt.update(|s, _| {
+        let d = &mut s.snapshot.devices;
+        d.camera_available = true;
+        d.camera = "id-b".into();
+        d.cameras = [
+            "id-a",
+            "id-b",
+            "id-b",
+            CAMERA_DEFAULT,
+            CAMERA_NONE,
+            "blank",
+            "missing",
+        ]
+        .map(String::from)
+        .into();
+        d.camera_labels = ["Studio", "Studio", "Duplicate", "Default", "None", " "]
+            .map(String::from)
+            .into();
+    });
+    rt.frame(0.0);
+    let d = &rt.state.snapshot.devices;
+    let rows = camera_choices(d);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0].value, HudDevice::Camera(CAMERA_NONE.into()));
+    assert_eq!(rows[1].value, HudDevice::Camera(CAMERA_DEFAULT.into()));
+    assert_eq!(rows[3].label, "Studio");
+    assert!(rows[0].checked && !rows[3].checked);
+    let mut enabled = d.clone();
+    enabled.camera_on = true;
+    let rows = camera_choices(&enabled);
+    assert!(!rows[0].checked && !rows[2].checked && rows[3].checked);
+    key(&mut rt, Key::End);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.actions,
+        [HudAction::Device(HudDevice::Camera("id-b".into()))]
+    );
+    assert_eq!(focused(&rt), "trigger");
+    rt.update(|s, tx| {
+        s.snapshot.phase = HudPhase::Recording;
+        s.menu = Some(Menu::open(MenuKind::Camera, "trigger", tx));
+    });
+    rt.frame(0.0);
+    assert!(rt.find("hud-menu").is_none());
+}
+
+#[test]
+fn frame_page_changes_shape_and_returns_focus_without_turning_on_camera() {
+    let mut rt = open(MenuKind::Options, true);
+    for _ in 0..5 {
+        key(&mut rt, Key::Down);
+    }
+    key(&mut rt, Key::Right);
+    assert_eq!(rt.state.menu.unwrap().page, Some(Page::CameraFrame));
+    key(&mut rt, Key::End);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.actions,
+        [HudAction::Option(HudOption::CameraFrame(
+            HudCameraFrame::Portrait
+        ))]
+    );
+    assert_eq!(focused(&rt), item_key(5));
+    assert!(!rt.state.snapshot.devices.camera_on);
+}
+
+#[test]
+fn fresh_options_show_recording_effects_off_and_toggle_only_the_current_take() {
+    let mut rt = open(MenuKind::Options, true);
+    let snapshot = &rt.state.snapshot;
+    assert_eq!(snapshot.visibility, HudVisibility::default());
+    assert!(!snapshot.effects.clicks && !snapshot.effects.keys && !snapshot.effects.draw);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Recording effects"))
+    );
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Show on recording HUD"))
+    );
+
+    focus_item(&mut rt, CLICKS_ITEM);
+    key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.actions, [HudAction::ClickHighlights(true)]);
+    assert!(rt.state.snapshot.effects.clicks);
+    assert_eq!(rt.state.snapshot.visibility, HudVisibility::default());
+
+    focus_item(&mut rt, KEYS_ITEM);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.actions,
+        [
+            HudAction::ClickHighlights(true),
+            HudAction::Keystrokes(true)
+        ]
+    );
+    assert!(rt.state.snapshot.effects.keys);
+    assert_eq!(rt.state.snapshot.visibility, HudVisibility::default());
+}
+
+#[test]
+fn turning_effects_off_keeps_the_tiles_visible() {
     let mut rt = open(MenuKind::Options, true);
     rt.update(|s, _| {
         s.snapshot.set_clicks(true);
         s.snapshot.set_keystrokes(true);
-        s.snapshot.options.fps = 30;
     });
     rt.frame(0.0);
-    key(&mut rt, Key::End);
-    for _ in 0..3 {
-        key(&mut rt, Key::Up);
+
+    focus_item(&mut rt, CLICKS_ITEM);
+    key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.actions, [HudAction::ClickHighlights(false)]);
+    let snapshot = &rt.state.snapshot;
+    assert!(!snapshot.effects.clicks);
+    assert_eq!(snapshot.visibility, HudVisibility::default());
+    let tiles = super::super::setup_view::tiles(snapshot);
+    let clicks = tiles.iter().find(|tile| tile.key == "hud-clicks").unwrap();
+    assert!(!clicks.on);
+
+    focus_item(&mut rt, KEYS_ITEM);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.actions,
+        [
+            HudAction::ClickHighlights(false),
+            HudAction::Keystrokes(false)
+        ]
+    );
+    let snapshot = &rt.state.snapshot;
+    assert!(!snapshot.effects.keys);
+    assert_eq!(snapshot.visibility, HudVisibility::default());
+    let tiles = super::super::setup_view::tiles(snapshot);
+    let keys = tiles.iter().find(|tile| tile.key == "hud-keys").unwrap();
+    assert!(!keys.on);
+}
+
+#[test]
+fn hidden_tiles_are_shown_before_enabling_the_effect_from_options() {
+    let mut rt = open(MenuKind::Options, true);
+    rt.update(|s, _| {
+        s.snapshot.set_show_clicks(false);
+        s.snapshot.set_show_shortcuts(false);
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state.snapshot.visibility,
+        HudVisibility {
+            show_clicks: false,
+            show_shortcuts: false,
+        }
+    );
+    assert!(!rt.state.snapshot.effects.clicks && !rt.state.snapshot.effects.keys);
+    let tiles = super::super::setup_view::tiles(&rt.state.snapshot);
+    assert!(!tiles.iter().any(|tile| tile.key == "hud-clicks"));
+    assert!(!tiles.iter().any(|tile| tile.key == "hud-keys"));
+
+    focus_item(&mut rt, CLICKS_ITEM);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.actions,
+        [
+            HudAction::ShowClicks(true),
+            HudAction::ClickHighlights(true)
+        ]
+    );
+    let snapshot = &rt.state.snapshot;
+    assert!(snapshot.visibility.show_clicks);
+    assert!(!snapshot.visibility.show_shortcuts);
+    assert!(snapshot.effects.clicks);
+    assert!(!snapshot.effects.keys);
+    let tiles = super::super::setup_view::tiles(snapshot);
+    assert!(tiles.iter().any(|tile| tile.key == "hud-clicks" && tile.on));
+
+    focus_item(&mut rt, KEYS_ITEM);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.actions,
+        [
+            HudAction::ShowClicks(true),
+            HudAction::ClickHighlights(true),
+            HudAction::ShowShortcuts(true),
+            HudAction::Keystrokes(true)
+        ]
+    );
+    let snapshot = &rt.state.snapshot;
+    assert_eq!(snapshot.visibility, HudVisibility::default());
+    assert!(snapshot.effects.clicks && snapshot.effects.keys);
+    let tiles = super::super::setup_view::tiles(snapshot);
+    assert!(tiles.iter().any(|tile| tile.key == "hud-clicks" && tile.on));
+    assert!(tiles.iter().any(|tile| tile.key == "hud-keys" && tile.on));
+}
+
+#[test]
+fn restore_defaults_resets_visibility_and_turns_effects_off() {
+    for active in [false, true] {
+        let mut rt = open(MenuKind::Options, true);
+        rt.update(|s, _| {
+            s.snapshot.options.fps = 30;
+            s.snapshot.camera_frame = HudCameraFrame::Square;
+            if active {
+                s.snapshot.set_clicks(true);
+                s.snapshot.set_keystrokes(true);
+            } else {
+                s.snapshot.set_show_clicks(false);
+                s.snapshot.set_show_shortcuts(false);
+            }
+        });
+        rt.frame(0.0);
+
+        focus_item(&mut rt, RESTORE_ITEM);
+        key(&mut rt, Key::Enter);
+        assert_eq!(
+            rt.state.actions,
+            [
+                HudAction::Option(HudOption::OneX(false)),
+                HudAction::Option(HudOption::MaxResolution(MaxResolution::Original)),
+                HudAction::Option(HudOption::Fps(60)),
+                HudAction::Option(HudOption::Codec(RecordingCodec::H264)),
+                HudAction::Option(HudOption::Quality(RecordingQuality::High)),
+                HudAction::Option(HudOption::CameraFrame(HudCameraFrame::Circle)),
+                HudAction::ShowClicks(true),
+                HudAction::ShowShortcuts(true),
+                HudAction::ClickHighlights(false),
+                HudAction::Keystrokes(false),
+            ],
+            "active={active}"
+        );
+        let snapshot = &rt.state.snapshot;
+        assert_eq!(snapshot.visibility, HudVisibility::default());
+        assert_eq!(snapshot.options, HudOptions::default());
+        assert!(!snapshot.effects.clicks && !snapshot.effects.keys && !snapshot.effects.draw);
+        assert_eq!(snapshot.camera_frame, HudCameraFrame::Circle);
+        assert!(!snapshot.devices.camera_on);
+        assert_eq!(focused(&rt), item_key(RESTORE_ITEM));
+        let tiles = super::super::setup_view::tiles(snapshot);
+        assert!(
+            tiles
+                .iter()
+                .any(|tile| tile.key == "hud-clicks" && !tile.on)
+        );
+        assert!(tiles.iter().any(|tile| tile.key == "hud-keys" && !tile.on));
     }
-    key(&mut rt, Key::Enter);
-    assert_eq!(rt.state.actions, [HudAction::ShowClicks(false)]);
-    assert!(!rt.state.snapshot.effects.clicks);
-    assert!(rt.state.snapshot.effects.keys);
-    key(&mut rt, Key::Down);
-    key(&mut rt, Key::Enter);
-    assert!(!rt.state.snapshot.effects.keys);
-    key(&mut rt, Key::Down);
-    key(&mut rt, Key::Enter);
-    let s = &rt.state.snapshot;
-    assert_eq!(s.visibility, HudVisibility::default());
-    assert_eq!(s.options, HudOptions::default());
-    assert!(!s.effects.keys && !s.effects.clicks);
-    assert_eq!(rt.state.actions.len(), 9);
-    assert_eq!(focused(&rt), item_key(7));
 }
 
 #[test]
@@ -255,7 +486,17 @@ fn pages_have_exact_choices_and_default_first() {
     );
     assert_eq!(
         Page::ALL,
-        [Page::Size, Page::Rate, Page::Codec, Page::Quality]
+        [
+            Page::Size,
+            Page::Rate,
+            Page::Codec,
+            Page::Quality,
+            Page::CameraFrame
+        ]
+    );
+    assert_eq!(
+        Page::CameraFrame.choices(),
+        HudCameraFrame::ALL.map(HudOption::CameraFrame)
     );
 }
 

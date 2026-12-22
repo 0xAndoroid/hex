@@ -11,8 +11,8 @@ use std::time::Duration;
 use crate::app_settings::{RecordKind, screenshot_settings};
 use crate::capture_host::{CaptureCommand, CaptureControl, CaptureTarget};
 use crate::rune_ui::capture_capsule::hud::contract::{
-    HudAck, HudAckBody, HudAction, HudCommand, HudCommandBody, HudError, HudInputChannel, HudPhase,
-    HudStatus, HudWindow,
+    HudAck, HudAckBody, HudAction, HudCommand, HudCommandBody, HudCommandKind, HudError,
+    HudInputChannel, HudPhase, HudStatus, HudWindow,
 };
 use crate::rune_ui::capture_capsule::hud::host::{Body, Event, Overlay};
 use crate::screenshots::hud_audio::PreviewAudio;
@@ -20,11 +20,12 @@ use crate::screenshots::hud_audio::PreviewAudio;
 use super::super::controller::HudController;
 use super::super::session::Epoch;
 use super::super::state::{
-    ERR_CAMERA_UNAVAILABLE, HudCloseReason, HudEffect, HudEntry, HudHotkeyOutcome, HudOpenRequest,
-    HudOutput,
+    HudCloseReason, HudEffect, HudEntry, HudHotkeyOutcome, HudOpenRequest, HudOutput,
 };
+use super::camera::{self, CameraEvent, CameraRuntime};
 use super::effects::{EffectsRuntime, shift_state};
 use super::environment;
+use super::frames;
 use super::settings as bridge_settings;
 use super::transport::{
     Command, PendingRequest, Receivers, is_latest_request, reset_requests, store_finished_effects,
@@ -39,6 +40,7 @@ struct AwaitStart {
     session_id: u64,
     generation: u64,
     window: Option<u32>,
+    camera_stop: Option<u64>,
 }
 
 pub(super) struct Runner {
@@ -51,6 +53,12 @@ pub(super) struct Runner {
     registration: Arc<super::PrivateRegistration>,
     controller: HudController,
     preview: Option<PreviewAudio>,
+    camera: CameraRuntime,
+    camera_preview_touched: bool,
+    next_camera_stop_id: u64,
+    camera_stop_completed: u64,
+    next_camera_list_token: u64,
+    latest_camera_list_token: Option<u64>,
     effects: EffectsRuntime,
     screens: Vec<scrawl_capture::screens::Screen>,
     windows: Vec<HudWindow>,
@@ -77,6 +85,12 @@ impl Runner {
             registration,
             controller: HudController::default(),
             preview: None,
+            camera: CameraRuntime::new(),
+            camera_preview_touched: false,
+            next_camera_stop_id: 1,
+            camera_stop_completed: 0,
+            next_camera_list_token: 1,
+            latest_camera_list_token: None,
             effects: EffectsRuntime::default(),
             screens: Vec::new(),
             windows: Vec::new(),
@@ -91,6 +105,7 @@ impl Runner {
         loop {
             let now = host_now_ns();
             let _ = self.sync_gate(now);
+            self.handle_camera_events(now);
             self.retry_awaiting_start(now);
             self.retry_deferred_start(now);
             let mut shutdown = false;
@@ -124,10 +139,14 @@ impl Runner {
             if !shutdown {
                 let now = host_now_ns();
                 let _ = self.sync_gate(now);
+                self.handle_camera_events(now);
                 let out = self.controller.expire(now);
                 self.apply_output(out, now);
                 self.retry_awaiting_start(now);
                 self.retry_deferred_start(now);
+            }
+            if frames::take_changed() && self.controller.is_open() {
+                self.dirty = true;
             }
             self.settle_unavailable();
             if self.dirty && !shutdown {
@@ -138,6 +157,10 @@ impl Runner {
             }
             self.sync_shift_arm();
             while self.wake.try_recv().is_ok() {}
+            if frames::take_changed() && self.controller.is_open() {
+                self.dirty = true;
+                continue;
+            }
             let now = host_now_ns();
             match self.wait_duration(now) {
                 Some(wait) => {
@@ -152,6 +175,13 @@ impl Runner {
     }
 
     fn wait_duration(&self, now: u64) -> Option<Duration> {
+        if let Some(awaiting) = &self.awaiting_start
+            && awaiting
+                .camera_stop
+                .is_some_and(|stop_id| self.camera_stop_completed < stop_id)
+        {
+            return Some(Duration::from_nanos(TICK_NS));
+        }
         if self.awaiting_start.is_some() || self.deferred_start.is_some() {
             return Some(Duration::from_nanos(START_POLL_NS));
         }
@@ -261,6 +291,11 @@ impl Runner {
                 let _ = reply.try_send(data);
                 false
             }
+            Command::Delivery { session_id, result } => {
+                let out = self.controller.finish_delivery(session_id, result);
+                self.apply_output(out, now);
+                false
+            }
             Command::Shutdown => true,
         }
     }
@@ -292,6 +327,111 @@ impl Runner {
         false
     }
 
+    fn camera_event_current(&self, token: u64, session_id: u64, generation: u64) -> bool {
+        self.camera.latest_preview_token() == token
+            && self.controller.epoch().is_some_and(|epoch| {
+                epoch.session_id == session_id && epoch.generation == generation
+            })
+    }
+
+    fn handle_camera_events(&mut self, now: u64) {
+        while let Some(event) = self.camera.try_recv_event() {
+            match event {
+                CameraEvent::Listed { token, result } => {
+                    if self.latest_camera_list_token == Some(token) {
+                        let catalog = camera::catalog_from_devices(result);
+                        let out = self.controller.set_camera_catalog(catalog, now);
+                        self.apply_output(out, now);
+                    }
+                }
+                CameraEvent::Enabled {
+                    token,
+                    session_id,
+                    generation,
+                } => {
+                    if self.camera_event_current(token, session_id, generation)
+                        && self.controller.snapshot().is_some_and(|snapshot| {
+                            snapshot.phase == HudPhase::Setup && snapshot.devices.camera_on
+                        })
+                    {
+                        self.request_camera_list();
+                    }
+                }
+                CameraEvent::Failed {
+                    token,
+                    session_id,
+                    generation,
+                    error,
+                } => {
+                    if self.camera_event_current(token, session_id, generation) {
+                        let out = self.controller.handle_status(
+                            HudStatus::Input {
+                                session_id,
+                                generation,
+                                channel: HudInputChannel::Camera,
+                                on: false,
+                                reason: Some(error),
+                            },
+                            now,
+                        );
+                        self.apply_output(out, now);
+                        self.request_camera_list();
+                    }
+                }
+                CameraEvent::Disconnected {
+                    token,
+                    session_id,
+                    generation,
+                    error,
+                } => {
+                    if self.camera_event_current(token, session_id, generation) {
+                        let out = self.controller.handle_status(
+                            HudStatus::Input {
+                                session_id,
+                                generation,
+                                channel: HudInputChannel::Camera,
+                                on: false,
+                                reason: Some(error),
+                            },
+                            now,
+                        );
+                        self.apply_output(out, now);
+                        self.request_camera_list();
+                    }
+                }
+                CameraEvent::Stopped { stop_id } => {
+                    self.camera_stop_completed = self.camera_stop_completed.max(stop_id);
+                }
+            }
+        }
+    }
+
+    fn request_camera_list(&mut self) {
+        let token = self.next_camera_list_token;
+        self.next_camera_list_token = self.next_camera_list_token.wrapping_add(1).max(1);
+        self.latest_camera_list_token = Some(token);
+        self.camera.request_list(token);
+    }
+
+    fn stop_camera_preview(&mut self) {
+        if self.camera_preview_touched {
+            self.camera.set_preview_off();
+        }
+    }
+
+    fn stop_camera_for_start(&mut self) -> Option<u64> {
+        if !self.camera_preview_touched {
+            return None;
+        }
+        let stop_id = self.next_camera_stop_id;
+        self.next_camera_stop_id = self.next_camera_stop_id.wrapping_add(1).max(1);
+        if self.camera.stop_preview(stop_id) {
+            Some(stop_id)
+        } else {
+            None
+        }
+    }
+
     fn clear_unavailable_transport(&mut self) {
         self.awaiting_start = None;
         self.deferred_start = None;
@@ -307,7 +447,7 @@ impl Runner {
             return;
         }
         match self.controller.snapshot().map(|snapshot| snapshot.phase) {
-            Some(HudPhase::Recording) => {
+            Some(HudPhase::Recording | HudPhase::Processing) => {
                 self.unavailable_epoch = None;
             }
             None => {
@@ -361,7 +501,7 @@ impl Runner {
         if !self.sync_gate(now) {
             return;
         }
-        let target = target.unwrap_or_else(|| screenshot_settings().record_kind);
+        let target = target.unwrap_or(RecordKind::Area);
         let Some(selection) = environment::initial_selection(
             &loaded.screens,
             &loaded.displays,
@@ -386,13 +526,21 @@ impl Runner {
         self.apply_output(out, now);
         self.sync_gate(now);
         self.publish();
+        if self.controller.is_open() {
+            self.request_camera_list();
+        }
     }
 
     fn direct_entry(&mut self, entry: HudEntry, target: CaptureTarget, now: u64) {
         if !self.sync_gate(now) {
             return;
         }
-        if self.controller.is_recording() {
+        if self.controller.is_recording()
+            || self
+                .controller
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.phase == HudPhase::Processing)
+        {
             tracing::info!(
                 code = "hud_recording_busy",
                 "recording HUD will not replace an active recording"
@@ -441,9 +589,31 @@ impl Runner {
         if !self.sync_gate(now) || !self.controller.is_open() {
             return;
         }
-        let out = self.controller.handle_action(HudAction::Start, now);
-        self.apply_output(out, now);
         self.publish();
+        if self.controller.is_open() {
+            self.request_camera_list();
+        }
+        let Some(epoch) = self.controller.epoch() else {
+            return;
+        };
+        let camera_stop = self.stop_camera_for_start();
+        if start_ready(
+            camera_stop,
+            self.camera_stop_completed,
+            None,
+            self.overlay.excluded_window(),
+        ) {
+            let out = self.controller.handle_action(HudAction::Start, now);
+            self.apply_output(out, now);
+            self.publish();
+            return;
+        }
+        self.awaiting_start = Some(AwaitStart {
+            session_id: epoch.session_id,
+            generation: epoch.generation,
+            window: None,
+            camera_stop,
+        });
     }
 
     fn reload_settings(&mut self, now: u64) {
@@ -466,7 +636,7 @@ impl Runner {
         let out = self.controller.handle_ack(ack, now);
         if let Some(epoch) = old_epoch {
             if finished
-                && old_phase == Some(HudPhase::Recording)
+                && matches!(old_phase, Some(HudPhase::Recording | HudPhase::Processing))
                 && let Some(data) = self.effects.finish(epoch.session_id, now)
             {
                 store_finished_effects(epoch.session_id, data);
@@ -510,7 +680,13 @@ impl Runner {
                         {
                             continue;
                         }
-                        if self.start_excluded(window) {
+                        let camera_stop = self.stop_camera_for_start();
+                        if start_ready(
+                            camera_stop,
+                            self.camera_stop_completed,
+                            window,
+                            self.overlay.excluded_window(),
+                        ) {
                             let out = self.controller.handle_action(HudAction::Start, now);
                             self.apply_output(out, now);
                         } else {
@@ -518,6 +694,7 @@ impl Runner {
                                 session_id,
                                 generation,
                                 window,
+                                camera_stop,
                             });
                             return;
                         }
@@ -538,7 +715,12 @@ impl Runner {
                     "recording HUD presentation is unavailable"
                 );
                 self.awaiting_start = None;
-                if self.controller.is_recording() {
+                if self.controller.is_recording()
+                    || self
+                        .controller
+                        .snapshot()
+                        .is_some_and(|snapshot| snapshot.phase == HudPhase::Processing)
+                {
                     let out = self.controller.presentation_unavailable(now);
                     if !out.is_empty() {
                         self.apply_output(out, now);
@@ -570,17 +752,9 @@ impl Runner {
         }
     }
 
-    fn start_excluded(&self, window: Option<u32>) -> bool {
-        match (window, self.overlay.excluded_window()) {
-            (Some(expected), Some(actual)) => expected == actual,
-            (None, Some(_)) => true,
-            _ => false,
-        }
-    }
-
-    /// Start actions wait for the host overlay's private window exclusion
-    /// acknowledgement; retry whenever the event loop wakes (including the
-    /// registration callback's wake).
+    /// Start actions wait for the camera preview stop barrier and the host
+    /// overlay's private window exclusion acknowledgement; retry whenever the
+    /// event loop wakes (including the camera event and registration wakes).
     fn retry_awaiting_start(&mut self, now: u64) {
         if !self.sync_gate(now) {
             return;
@@ -597,14 +771,21 @@ impl Runner {
         {
             return;
         }
-        match (pending.window, self.overlay.excluded_window()) {
-            (Some(expected), Some(actual)) if expected == actual => {}
-            (None, Some(_)) => {}
-            (Some(_), Some(_)) => return,
-            (_, None) => {
-                self.awaiting_start = Some(pending);
-                return;
-            }
+        let excluded = self.overlay.excluded_window();
+        if matches!(
+            (pending.window, excluded),
+            (Some(expected), Some(actual)) if expected != actual
+        ) {
+            return;
+        }
+        if !start_ready(
+            pending.camera_stop,
+            self.camera_stop_completed,
+            pending.window,
+            excluded,
+        ) {
+            self.awaiting_start = Some(pending);
+            return;
         }
         if !self.sync_gate(now) {
             return;
@@ -656,8 +837,13 @@ impl Runner {
     fn apply_effect(&mut self, effect: HudEffect, now: u64) {
         match effect {
             HudEffect::Persist(preference) => bridge_settings::persist(preference),
-            HudEffect::SessionOpened { .. } | HudEffect::SessionReset { .. } => {
+            HudEffect::SessionOpened { .. } => {
                 self.dirty = true;
+            }
+            HudEffect::SessionReset { .. } => {
+                self.dirty = true;
+                self.stop_camera_preview();
+                frames::clear_all();
             }
             HudEffect::RecordingStarted {
                 session_id,
@@ -669,6 +855,17 @@ impl Runner {
                         .start(session_id, generation, start_host_ns, &snapshot);
                 }
             }
+            HudEffect::RecordingFinished {
+                session_id,
+                generation,
+            } => {
+                if let Some(data) = self.effects.finish(session_id, now) {
+                    store_finished_effects(session_id, data);
+                }
+                let _ = self.overlay.shift(session_id, generation, false);
+                self.stop_camera_preview();
+                frames::clear_session(session_id);
+            }
             HudEffect::Closed { session_id, reason } => {
                 let _ = self.overlay.hide(session_id);
                 self.awaiting_start = None;
@@ -679,6 +876,8 @@ impl Runner {
                 {
                     self.deferred_start = None;
                 }
+                self.stop_camera_preview();
+                frames::clear_session(session_id);
                 match reason {
                     HudCloseReason::SetupClosed => {
                         let _ = self.stop_preview();
@@ -695,8 +894,13 @@ impl Runner {
             HudEffect::InputFallback { .. }
             | HudEffect::InputFailed { .. }
             | HudEffect::WorkerFailed { .. } => {}
-            #[cfg(test)]
-            HudEffect::DeliveryFailed { .. } => {}
+            HudEffect::DeliveryFailed { session_id, error } => {
+                tracing::warn!(
+                    code = error.code,
+                    session_id,
+                    "recording HUD delivery failed"
+                );
+            }
             HudEffect::BarMoved { .. } => {}
             #[cfg(test)]
             HudEffect::PermissionDenied => {}
@@ -717,6 +921,13 @@ impl Runner {
                     config.clone(),
                     super::transport::notices(),
                 );
+                if let Some(device) = config.camera.as_deref() {
+                    self.camera_preview_touched = true;
+                    self.camera
+                        .set_preview_on(command.session_id, command.generation, device);
+                } else if self.camera_preview_touched {
+                    self.camera.set_preview_off();
+                }
                 let ack = local_ack(
                     &command,
                     match result {
@@ -731,26 +942,18 @@ impl Runner {
                 self.apply_output(out, now);
             }
             HudCommandBody::StopPreview => {
+                let stopped = self.stop_preview();
+                if self.camera_preview_touched {
+                    self.camera.set_preview_off();
+                }
                 let ack = local_ack(
                     &command,
-                    match self.stop_preview() {
+                    match stopped {
                         Ok(()) => Ok(HudAckBody::PreviewStopped),
                         Err(error) => Err(error),
                     },
                 );
                 let out = self.controller.handle_ack(ack, now);
-                self.apply_output(out, now);
-            }
-            HudCommandBody::SetInput {
-                channel: HudInputChannel::Camera,
-                ..
-            } => {
-                // Camera is deferred: never send a camera toggle to the engine.
-                let out = self.controller.transport_failed(
-                    command.cmd_id,
-                    ERR_CAMERA_UNAVAILABLE.clone(),
-                    now,
-                );
                 self.apply_output(out, now);
             }
             HudCommandBody::Start(_) => {
@@ -813,26 +1016,38 @@ impl Runner {
     }
 
     fn sync_effects(&mut self) {
-        if let Some(snapshot) = self.controller.snapshot()
-            && snapshot.phase == HudPhase::Recording
-        {
-            self.effects.sync(snapshot);
+        let Some(snapshot) = self.controller.snapshot() else {
+            self.effects.discard(None);
             return;
+        };
+        match snapshot.phase {
+            HudPhase::Recording => self.effects.sync(snapshot),
+            // Keep effects live while Finish is in flight so final clicks and
+            // strokes are captured until the engine acknowledges the stop.
+            HudPhase::Processing
+                if snapshot
+                    .pending_cmd
+                    .is_some_and(|pending| pending.kind == HudCommandKind::Finish) => {}
+            _ => self.effects.discard(None),
         }
-        self.effects.discard(None);
     }
 
     fn publish(&mut self) {
         let Some(snapshot) = self.controller.snapshot().cloned() else {
+            frames::clear_all();
             super::transport::update_session_state(None, None);
             self.dirty = false;
             return;
         };
         let Some(epoch) = self.controller.epoch() else {
+            frames::clear_all();
             super::transport::update_session_state(None, None);
             self.dirty = false;
             return;
         };
+        if snapshot.phase == HudPhase::Processing || !snapshot.devices.camera_on {
+            frames::clear_all();
+        }
         let windows: Arc<[HudWindow]> = Arc::from(self.windows.clone());
         let _ = self
             .overlay
@@ -846,6 +1061,8 @@ impl Runner {
         self.deferred_start = None;
         self.unavailable_epoch = None;
         let _ = self.stop_preview();
+        self.camera.shutdown();
+        frames::clear_all();
         self.effects.discard(None);
         if let Some(snapshot) = self.controller.snapshot() {
             let _ = self.overlay.hide(snapshot.session_id);
@@ -853,6 +1070,25 @@ impl Runner {
         super::transport::update_session_state(None, None);
         self.registration.clear();
     }
+}
+
+/// A Start action becomes a recording command only after both the camera
+/// preview stop barrier and the host overlay's private-window exclusion are
+/// acknowledged. `window: None` accepts any acknowledged overlay (direct
+/// entry), while a host Start event pins its exact overlay window.
+pub(super) fn start_ready(
+    camera_stop: Option<u64>,
+    camera_stop_completed: u64,
+    window: Option<u32>,
+    excluded_window: Option<u32>,
+) -> bool {
+    let camera_ready = camera_stop.is_none_or(|stop_id| camera_stop_completed >= stop_id);
+    let window_ready = match (window, excluded_window) {
+        (Some(expected), Some(actual)) => expected == actual,
+        (None, Some(_)) => true,
+        _ => false,
+    };
+    camera_ready && window_ready
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

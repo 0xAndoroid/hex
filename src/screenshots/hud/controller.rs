@@ -10,16 +10,17 @@
 
 use crate::app_settings::RECORD_MICROPHONE_NONE;
 use crate::rune_ui::capture_capsule::hud::contract::{
-    HudAction, HudCommand, HudCommandBody, HudCommandKind, HudPhase, HudSnapshot, HudVisibility,
+    HudAction, HudCommand, HudCommandBody, HudCommandKind, HudDevices, HudError, HudPhase,
+    HudSnapshot, HudVisibility,
 };
 
 use super::pending::PendingCommand;
 use super::selection;
 use super::session::{self, Epoch, Session};
-use super::settings::{HudSettings, STOP_DEBOUNCE_NS};
+use super::settings::{HudSettings, STOP_DEBOUNCE_NS, resolve_camera_choice};
 use super::state::{
-    ERR_SELECTION_FALLBACK, HudAvailability, HudCloseReason, HudEffect, HudEnvironment,
-    HudHotkeyOutcome, HudHotkeyResult, HudOpenRequest, HudOutput,
+    ERR_SELECTION_FALLBACK, HudAvailability, HudCameraCatalog, HudCloseReason, HudEffect,
+    HudEnvironment, HudHotkeyOutcome, HudHotkeyResult, HudOpenRequest, HudOutput,
 };
 
 pub(crate) struct HudController {
@@ -28,6 +29,7 @@ pub(crate) struct HudController {
     pub(super) next_cmd_id: u64,
     pub(super) settings: HudSettings,
     pub(super) availability: HudAvailability,
+    pub(super) camera_catalog: HudCameraCatalog,
     pub(super) environment: HudEnvironment,
     pub(super) session: Option<Session>,
     pending_permission: Option<HudOpenRequest>,
@@ -42,6 +44,7 @@ impl Default for HudController {
             next_cmd_id: 1,
             settings: HudSettings::default().normalized(),
             availability: HudAvailability::default(),
+            camera_catalog: HudCameraCatalog::default(),
             environment: HudEnvironment::default(),
             session: None,
             pending_permission: None,
@@ -144,6 +147,9 @@ impl HudController {
         if !self.enabled || session.snapshot.phase != HudPhase::Setup {
             return;
         }
+        if session.direct_ready && session.preview_config.is_none() && !force_bump {
+            return;
+        }
         let config = session::preview_config(&session.snapshot);
         if !force_bump && session.preview_config.as_ref() == Some(&config) {
             return;
@@ -165,7 +171,60 @@ impl HudController {
     fn apply_settings_to_new_snapshot(&self, snapshot: &mut HudSnapshot, settings: &HudSettings) {
         snapshot.set_visibility(settings.visibility());
         snapshot.options = settings.options;
-        snapshot.devices = session::devices_from_settings(settings, &self.availability);
+        snapshot.camera_frame = settings.camera_frame;
+        snapshot.devices =
+            session::devices_from_settings(settings, &self.availability, &self.camera_catalog);
+    }
+
+    /// Refresh setup camera devices from a fenced authorized-only listing.
+    /// Setup mirrors the catalog and preserves a still-valid selected stable
+    /// ID; recording keeps its live camera activation/selection and only
+    /// learns the catalog used by the live control.
+    pub(crate) fn set_camera_catalog(
+        &mut self,
+        catalog: HudCameraCatalog,
+        now_ns: u64,
+    ) -> HudOutput {
+        let catalog = catalog.normalized();
+        if self.camera_catalog == catalog {
+            return HudOutput::default();
+        }
+        self.camera_catalog = catalog;
+        let mut out = HudOutput::default();
+        let Some(mut session) = self.session.take() else {
+            return out;
+        };
+        if session.snapshot.phase == HudPhase::Setup && session.blocking_pending() {
+            self.session = Some(session);
+            return out;
+        }
+        match session.snapshot.phase {
+            HudPhase::Setup => {
+                if !self.enabled {
+                    self.close_setup_into(&session, &mut out);
+                    return out;
+                }
+                self.refresh_camera_for_setup(&mut session.snapshot.devices);
+                self.sync_preview(&mut session, now_ns, &mut out, false);
+            }
+            HudPhase::Recording | HudPhase::Processing => {
+                session.snapshot.devices.cameras = self.camera_catalog.cameras.clone();
+                session.snapshot.devices.camera_labels = self.camera_catalog.labels.clone();
+                session.snapshot.devices.camera_available = self.camera_catalog.available;
+            }
+        }
+        self.session = Some(session);
+        out
+    }
+
+    pub(super) fn refresh_camera_for_setup(&self, devices: &mut HudDevices) {
+        devices.cameras = self.camera_catalog.cameras.clone();
+        devices.camera_labels = self.camera_catalog.labels.clone();
+        devices.camera_available = self.camera_catalog.available;
+        devices.camera = resolve_camera_choice(&devices.camera, &self.camera_catalog);
+        if !devices.camera_available {
+            devices.camera_on = false;
+        }
     }
 
     /// Open the setup HUD for a recording entry. An active Recording session
@@ -205,7 +264,10 @@ impl HudController {
             return HudOutput::default();
         }
         if let Some(session) = self.session.as_ref()
-            && (session.snapshot.phase == HudPhase::Recording || session.blocking_pending())
+            && (matches!(
+                session.snapshot.phase,
+                HudPhase::Recording | HudPhase::Processing
+            ) || session.blocking_pending())
         {
             return HudOutput::default();
         }
@@ -336,7 +398,11 @@ impl HudController {
             .pending
             .as_ref()
             .is_some_and(|pending| matches!(pending.kind(), HudCommandKind::Start));
-        if session.snapshot.phase == HudPhase::Recording || pending_start {
+        if matches!(
+            session.snapshot.phase,
+            HudPhase::Recording | HudPhase::Processing
+        ) || pending_start
+        {
             return HudOutput::default();
         }
         let Some(session) = self.session.take() else {
@@ -358,7 +424,11 @@ impl HudController {
             .pending
             .as_ref()
             .is_some_and(|pending| matches!(pending.kind(), HudCommandKind::Start));
-        if session.snapshot.phase == HudPhase::Recording || pending_start {
+        if matches!(
+            session.snapshot.phase,
+            HudPhase::Recording | HudPhase::Processing
+        ) || pending_start
+        {
             session.presentation_unavailable = true;
             return HudOutput::default();
         }
@@ -398,7 +468,7 @@ impl HudController {
                     self.close_setup_into(&session, &mut out);
                     return out;
                 }
-                if new.target != old.target {
+                if new.target != old.target && !session.snapshot.selection.is_empty_area() {
                     selection::apply_target(
                         &mut session.snapshot.selection,
                         &mut session.snapshot.target,
@@ -420,9 +490,16 @@ impl HudController {
                     session.snapshot.devices.system_audio =
                         new.system_audio && session.snapshot.devices.system_audio_available;
                 }
+                if new.camera_frame != old.camera_frame {
+                    session.snapshot.camera_frame = new.camera_frame;
+                }
+                if new.camera != old.camera {
+                    session.snapshot.devices.camera =
+                        resolve_camera_choice(&new.camera, &self.camera_catalog);
+                }
                 self.sync_preview(&mut session, now_ns, &mut out, false);
             }
-            HudPhase::Recording => {
+            HudPhase::Recording | HudPhase::Processing => {
                 if new.visibility() != old.visibility() {
                     apply_visibility(&mut session, new.visibility(), &mut out);
                 }
@@ -499,7 +576,9 @@ impl HudController {
             if selection::reconcile_selection(&mut next_selection, &mut target, &self.environment) {
                 session.snapshot.selection = next_selection;
                 session.snapshot.target = target;
-                session.snapshot.status = Some(ERR_SELECTION_FALLBACK);
+                if !session.snapshot.selection.is_empty_area() {
+                    session.snapshot.status = Some(ERR_SELECTION_FALLBACK);
+                }
             }
         }
         self.session = Some(session);
@@ -534,6 +613,7 @@ impl HudController {
             if !busy {
                 session.snapshot.confirming_discard = false;
                 session.snapshot.status = None;
+                session.snapshot.phase = HudPhase::Processing;
                 self.send_pending(&mut session, HudCommandBody::Finish, now_ns, &mut out);
             }
         }
@@ -570,12 +650,14 @@ impl HudController {
                 } else {
                     session.snapshot.confirming_discard = false;
                     session.snapshot.status = None;
+                    session.snapshot.phase = HudPhase::Processing;
                     let pending = self.make_pending(session.epoch, HudCommandBody::Finish, now_ns);
                     out.commands.push(pending.command.clone());
                     session.set_pending(Some(pending));
                     HudHotkeyOutcome::Finish
                 }
             }
+            HudPhase::Processing => HudHotkeyOutcome::Busy,
         };
         self.session = Some(session);
         HudHotkeyResult {
@@ -584,16 +666,32 @@ impl HudController {
         }
     }
 
-    /// Delivery happens after the HUD closed on the stop ack. A delivery
-    /// failure is reported through existing delivery/staging recovery; it
-    /// never reopens the HUD, restores recording, or mutates a newer session.
-    #[cfg(test)]
-    pub(crate) fn delivery_failed(
-        &self,
-        error: crate::rune_ui::capture_capsule::hud::contract::HudError,
+    /// Delivery completes for the HUD session that started this take. Stale
+    /// session ids are ignored. Either outcome closes the Processing HUD for
+    /// this session; a failure also reports through the delivery error path
+    /// without reopening the HUD, restoring recording, or mutating a newer
+    /// session.
+    pub(crate) fn finish_delivery(
+        &mut self,
+        session_id: u64,
+        result: Result<(), HudError>,
     ) -> HudOutput {
         let mut out = HudOutput::default();
-        out.effects.push(HudEffect::DeliveryFailed { error });
+        let Some(session) = self.session.as_ref() else {
+            return out;
+        };
+        if session.epoch.session_id != session_id {
+            return out;
+        }
+        self.session = None;
+        out.effects.push(HudEffect::Closed {
+            session_id,
+            reason: HudCloseReason::Finished,
+        });
+        if let Err(error) = result {
+            out.effects
+                .push(HudEffect::DeliveryFailed { session_id, error });
+        }
         out
     }
 }

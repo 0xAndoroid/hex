@@ -10,6 +10,7 @@ use super::super::{Clip, Editor, clip, export};
 use super::Recording;
 use super::state::{Layers, Visibility};
 use crate::history::captures::RecordingIdentity;
+use crate::screenshots::recording::sources::{normalize_empty_camera, offset_ms_rounded};
 use crate::screenshots::recording::{Sources, VisualKind};
 
 pub(in super::super) struct Source {
@@ -39,11 +40,12 @@ impl Source {
         if identity == movie || RecordingIdentity::read(&effects.file).is_none() {
             return None;
         }
-        let timeline: hud_fx::Timeline = serde_json::from_reader(std::io::BufReader::new(
+        let mut timeline: hud_fx::Timeline = serde_json::from_reader(std::io::BufReader::new(
             std::fs::File::open(&effects.file).ok()?,
         ))
         .ok()?;
         timeline.validate().ok()?;
+        normalize_empty_camera(&mut timeline);
         let probe = helper::probe(&clean.file).ok()?;
         if [probe.width, probe.height] != [timeline.spec.width, timeline.spec.height]
             || clip.pixels != [probe.width, probe.height]
@@ -51,17 +53,20 @@ impl Source {
         {
             return None;
         }
+        // Empty camera tracks and orphan camera files are no camera layer;
+        // a nonempty track needs its regular source at the rounded worker
+        // offset. Baking always starts from the clean source, never a baked
+        // movie, so preview and export cannot composite the camera twice.
         let camera = match (&timeline.camera, files.file(VisualKind::Camera)) {
-            (None, None) => None,
+            (None, _) => None,
             (Some(track), Some(file)) => {
-                let offset =
-                    (i128::from(track.start_ns) - i128::from(timeline.clean_start_ns)) / 1_000_000;
-                if offset != i128::from(file.offset_ms) || !file.file.is_file() {
+                let offset = offset_ms_rounded(track.start_ns, timeline.clean_start_ns);
+                if offset != file.offset_ms || RecordingIdentity::read(&file.file).is_none() {
                     return None;
                 }
                 Some(file.file.clone())
             }
-            _ => return None,
+            (Some(_), None) => return None,
         };
         let captured = captured(
             &timeline,
@@ -160,7 +165,12 @@ pub(in super::super) struct Proxy {
 }
 
 impl Proxy {
-    fn build(edit: Edit, movie: &Path, sound: bool) -> Result<(Arc<Self>, Clip)> {
+    fn build(
+        edit: Edit,
+        movie: &Path,
+        sound: bool,
+        cache: Option<&rune::ImageCache>,
+    ) -> Result<(Arc<Self>, Clip)> {
         let (scratch, output) = export::RemixScratch::new()?;
         let video = output.with_file_name("video.mp4");
         edit.bake(movie, &video)?;
@@ -182,7 +192,7 @@ impl Proxy {
         } else {
             video
         };
-        let decoded = clip::load_media(movie.clone(), Vec::new())?;
+        let decoded = clip::load_media_with_cache(movie.clone(), Vec::new(), cache)?;
         Ok((
             Arc::new(Self {
                 edit,
@@ -245,7 +255,7 @@ impl Editor {
         if r.picture_current(clip) || r.picture.running || r.picture.failed {
             return attached;
         }
-        let (Some(source), Some(overlay)) = (&clip.visual, self.overlay.clone()) else {
+        let (Some(source), Some(app)) = (&clip.visual, self.app.clone()) else {
             return attached;
         };
         let generation = self.generation;
@@ -254,14 +264,15 @@ impl Editor {
         let movie = clip.movie.clone();
         let guard = clip.guard.clone();
         let sound = clip.audio_tracks.is_some_and(|count| count > 0);
+        let cache = self.images.clone();
         r.picture.running = true;
         let spawned = std::thread::Builder::new()
             .name("hex-recording-picture".into())
             .spawn(move || {
                 let _guard = guard;
-                let result = Proxy::build(edit, &movie, sound);
-                let waker = Recording::frame_waker(&overlay);
-                overlay.update_if(move |s, tx| {
+                let result = Proxy::build(edit, &movie, sound, cache.as_deref());
+                let waker = Recording::frame_waker(&app);
+                app.update_if(move |s, tx| {
                     if !s.on || generation != s.generation {
                         return false;
                     }

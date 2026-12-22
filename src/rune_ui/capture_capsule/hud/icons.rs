@@ -68,6 +68,14 @@ pub(crate) static DISCARD: rune::Icon = rune::Icon {
     body: r#"<path d="M12.4446 3.55566L3.55566 12.4446M3.55566 3.55566L12.4446 12.4446" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>"#,
 };
 hud_icon!(
+    CAMERA,
+    "hex-hud-camera",
+    [
+        "M10.6664 6.6667L14.6664 4.6667V11.3334L10.6664 9.3334",
+        "M2.6664 3.3334H9.3331C9.6867 3.3334 10.0259 3.4738 10.2759 3.7239C10.5259 3.9739 10.6664 4.3131 10.6664 4.6667V11.3334C10.6664 11.687 10.5259 12.0261 10.2759 12.2762C10.0259 12.5262 9.6867 12.6667 9.3331 12.6667H2.6664C2.3128 12.6667 1.9736 12.5262 1.7236 12.2762C1.4735 12.0261 1.3331 11.687 1.3331 11.3334V4.6667C1.3331 4.3131 1.4735 3.9739 1.7236 3.7239C1.9736 3.4738 2.3128 3.3334 2.6664 3.3334Z",
+    ]
+);
+hud_icon!(
     CAMERA_UNAVAILABLE,
     "hex-hud-camera-unavailable",
     [
@@ -82,8 +90,13 @@ hud_icon!(
     CLICKS,
     "hex-hud-clicks",
     [
-        "M4.5 2.5V11.5L7 9.25L8.75 13L10.5 12.25L8.75 8.5L12 8.25Z",
-        "M11.5 2.5C12.4 3.4 12.9 4.5 13 5.75",
+        "M5.5 5.5L13.5 8.5L10 10L8.5 13.5Z",
+        "M10 10L13.5 13.5",
+        "M1.5 5.5H3",
+        "M2.5 2.5L3.75 3.75",
+        "M5.5 1.5V3",
+        "M7.25 3.75L8.5 2.5",
+        "M3.75 7.25L2.5 8.5",
     ]
 );
 hud_icon!(
@@ -112,12 +125,13 @@ mod tests {
 
     #[test]
     fn hud_glyphs_are_sixteen_point_one_point_line_icons() {
-        let glyphs: [&Icon; 10] = [
+        let glyphs: [&Icon; 11] = [
             &AREA,
             &WINDOW,
             &FULL_SCREEN,
             &MIC,
             &SYSTEM_AUDIO,
+            &CAMERA,
             &CAMERA_UNAVAILABLE,
             &CLICKS,
             &KEYBOARD_SHORTCUTS,

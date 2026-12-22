@@ -10,6 +10,10 @@ use super::{HudFailure, HudReply};
 
 pub(crate) struct HudFinish;
 
+impl HudFinish {
+    pub(crate) fn discard_camera(self) {}
+}
+
 pub(crate) struct HudPendingEnd;
 
 impl HudPendingEnd {
@@ -60,4 +64,9 @@ pub(crate) fn finish_recording_effects(
 
 pub(crate) fn owns_bundle(_bundle: &Path) -> bool {
     false
+}
+
+#[allow(dead_code, reason = "wired by the capture delivery handoff")]
+pub(crate) fn session_for_bundle(_bundle: &Path) -> Option<u64> {
+    None
 }

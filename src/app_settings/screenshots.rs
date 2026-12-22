@@ -5,6 +5,8 @@
 use super::*;
 
 #[cfg(test)]
+mod camera_tests;
+#[cfg(test)]
 mod default_tests;
 #[cfg(test)]
 mod recording_hud_tests;
@@ -140,6 +142,10 @@ pub struct ScreenshotSettings {
     pub copy_file: bool,
     /// Shows quick-access cards for still screenshots.
     pub quick_access: bool,
+    /// A quick-access card left alone closes by itself after 30 seconds (on
+    /// by default; macOS dev builds; stable builds read Labs › Auto-close
+    /// screenshot cards instead).
+    pub auto_close: bool,
     /// Asks before moving a quick-access card's file to Trash (off by default).
     pub confirm_delete: bool,
     /// Where a still screenshot opens automatically (none by default).
@@ -164,6 +170,15 @@ pub struct ScreenshotSettings {
     /// The microphone a recording keeps: `none`, `default` (the one
     /// dictation uses), or an input device's name.
     pub record_microphone: String,
+    /// The camera a recording uses: `default` (the system default camera) or
+    /// a camera's stable ID. Selection only: whether the camera runs is a
+    /// per-take choice, never persisted here.
+    #[serde(deserialize_with = "deserialize_record_camera")]
+    pub record_camera: String,
+    /// The camera overlay's frame shape: `circle` (default), `square`, or
+    /// `portrait`.
+    #[serde(deserialize_with = "deserialize_record_camera_frame")]
+    pub record_camera_frame: String,
     /// A recording keeps what the computer plays.
     pub record_system_audio: bool,
     /// Saves a recording as a movie file in `folder`.
@@ -193,6 +208,26 @@ where
 {
     let seconds = u32::deserialize(deserializer)?;
     Ok(normalize_timer_seconds(seconds))
+}
+
+/// A saved camera selection normalizes on load: a stale, empty, or malformed
+/// value falls back to the default camera.
+fn deserialize_record_camera<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let camera = String::deserialize(deserializer)?;
+    Ok(normalize_record_camera(&camera))
+}
+
+/// A saved camera frame normalizes on load: an unknown value falls back to
+/// the circular overlay.
+fn deserialize_record_camera_frame<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let frame = String::deserialize(deserializer)?;
+    Ok(normalize_record_camera_frame(&frame))
 }
 
 /// `seconds` when it is an offered timer delay, else the 2-second default.
@@ -238,6 +273,7 @@ impl ScreenshotSettings {
             save_file: true,
             copy_file: true,
             quick_access: true,
+            auto_close: true,
             confirm_delete: false,
             destination: ScreenshotDestination::None,
             scale_to_1x: false,
@@ -249,6 +285,8 @@ impl ScreenshotSettings {
             export_folder: None,
             record_kind: RecordKind::Area,
             record_microphone: RECORD_MICROPHONE_DEFAULT.into(),
+            record_camera: RECORD_CAMERA_DEFAULT.into(),
+            record_camera_frame: RECORD_CAMERA_FRAME_CIRCLE.into(),
             record_system_audio: false,
             record_save_file: true,
             record_quick_access: true,
@@ -282,6 +320,72 @@ impl Default for ScreenshotSettings {
 pub const RECORD_MICROPHONE_NONE: &str = "none";
 /// `record_microphone`'s value for the microphone dictation uses.
 pub const RECORD_MICROPHONE_DEFAULT: &str = "default";
+
+/// `record_camera`'s value for the system default camera.
+pub const RECORD_CAMERA_DEFAULT: &str = "default";
+/// The longest stable camera ID `record_camera` accepts, in bytes.
+pub const MAX_RECORD_CAMERA_ID_LEN: usize = 256;
+/// The camera overlay frames Settings and `hex settings` offer, in order.
+pub const RECORD_CAMERA_FRAME_CHOICES: &[&str] = &[
+    RECORD_CAMERA_FRAME_CIRCLE,
+    RECORD_CAMERA_FRAME_SQUARE,
+    RECORD_CAMERA_FRAME_PORTRAIT,
+];
+/// `record_camera_frame`'s default: the circular overlay.
+pub const RECORD_CAMERA_FRAME_CIRCLE: &str = "circle";
+/// The square camera overlay.
+pub const RECORD_CAMERA_FRAME_SQUARE: &str = "square";
+/// The tall portrait camera overlay.
+pub const RECORD_CAMERA_FRAME_PORTRAIT: &str = "portrait";
+
+/// Canonicalizes `record_camera`: `default` (in any case) or a trimmed,
+/// non-empty stable camera ID up to [`MAX_RECORD_CAMERA_ID_LEN`] bytes with
+/// no control characters. `none`, `on`, `off`, `true`, and `false` are not
+/// camera selections: camera on/off is a per-take choice.
+pub fn canonical_record_camera(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty()
+        || value.len() > MAX_RECORD_CAMERA_ID_LEN
+        || value.chars().any(char::is_control)
+    {
+        return None;
+    }
+    if value.eq_ignore_ascii_case(RECORD_CAMERA_DEFAULT) {
+        return Some(RECORD_CAMERA_DEFAULT.to_owned());
+    }
+    if ["none", "on", "off", "true", "false"]
+        .iter()
+        .any(|word| value.eq_ignore_ascii_case(word))
+    {
+        return None;
+    }
+    Some(value.to_owned())
+}
+
+/// Normalizes a saved `record_camera`: a valid value keeps its canonical
+/// form; an empty, malformed, or over-long value falls back to the default
+/// camera.
+pub fn normalize_record_camera(value: &str) -> String {
+    canonical_record_camera(value).unwrap_or_else(|| RECORD_CAMERA_DEFAULT.to_owned())
+}
+
+/// Canonicalizes `record_camera_frame`: `circle`, `square`, or `portrait`
+/// (in any case).
+pub fn canonical_record_camera_frame(value: &str) -> Option<&'static str> {
+    let value = value.trim();
+    RECORD_CAMERA_FRAME_CHOICES
+        .iter()
+        .copied()
+        .find(|choice| choice.eq_ignore_ascii_case(value))
+}
+
+/// Normalizes a saved `record_camera_frame`: a valid frame becomes its
+/// canonical lowercase value; anything else falls back to `circle`.
+pub fn normalize_record_camera_frame(value: &str) -> String {
+    canonical_record_camera_frame(value)
+        .unwrap_or(RECORD_CAMERA_FRAME_CIRCLE)
+        .to_owned()
+}
 
 /// What a recording takes: an area dragged out, a window, or a whole
 /// display.
@@ -863,6 +967,16 @@ pub fn screenshot_text_hotkey() -> Option<RuntimeHotkey> {
         .unwrap_or_else(|error| error.into_inner())
 }
 
+/// The formatted text (OCR) shortcut label for notices, while the shortcut
+/// takes effect.
+pub fn screenshot_text_hotkey_label() -> Option<String> {
+    SCREENSHOT_TEXT_HOTKEY_LABEL
+        .get_or_init(Default::default)
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+}
+
 pub(super) fn apply_screenshots(settings: &AppSettings) {
     let record_hotkey = RecordHotkey::for_settings(settings);
     *SCREENSHOT_ANNOTATE_HOTKEY
@@ -876,12 +990,18 @@ pub(super) fn apply_screenshots(settings: &AppSettings) {
         .get_or_init(Default::default)
         .write()
         .unwrap_or_else(|error| error.into_inner()) = record_hotkey;
+    let text_hotkey = settings.active_screenshot_text_hotkey();
     *SCREENSHOT_TEXT_HOTKEY
         .get_or_init(Default::default)
         .write()
-        .unwrap_or_else(|error| error.into_inner()) = settings
-        .active_screenshot_text_hotkey()
-        .map(HotkeyBinding::runtime);
+        .unwrap_or_else(|error| error.into_inner()) = text_hotkey.map(HotkeyBinding::runtime);
+    let separator = if cfg!(target_os = "macos") { "" } else { "+" };
+    *SCREENSHOT_TEXT_HOTKEY_LABEL
+        .get_or_init(Default::default)
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = text_hotkey
+        .map(|binding| binding.keycaps().join(separator))
+        .filter(|label| !label.is_empty());
     apply_workflow_screenshots(settings);
     *SCREENSHOT_SETTINGS
         .get_or_init(Default::default)
@@ -910,6 +1030,7 @@ static SCREENSHOT_SETTINGS: OnceLock<RwLock<ScreenshotSettings>> = OnceLock::new
 static SCREENSHOT_HOTKEY: OnceLock<RwLock<Option<RuntimeHotkey>>> = OnceLock::new();
 static SCREENSHOT_RECORD_HOTKEY: OnceLock<RwLock<RecordHotkey>> = OnceLock::new();
 static SCREENSHOT_TEXT_HOTKEY: OnceLock<RwLock<Option<RuntimeHotkey>>> = OnceLock::new();
+static SCREENSHOT_TEXT_HOTKEY_LABEL: OnceLock<RwLock<Option<String>>> = OnceLock::new();
 static SCREENSHOT_ANNOTATE_HOTKEY: OnceLock<RwLock<Option<RuntimeHotkey>>> = OnceLock::new();
 
 #[cfg(test)]
@@ -1553,6 +1674,7 @@ mod tests {
         assert!(!legacy.confirm_delete);
         assert_eq!(legacy.history_days, 7);
         assert!(legacy.save_file && legacy.copy_file && legacy.quick_access);
+        assert!(legacy.auto_close, "cards auto-close unless turned off");
         assert!(legacy.record_save_file && legacy.record_quick_access);
         assert!(!legacy.record_copy_file && !legacy.record_open_editor);
         assert!(legacy.area_hotkey.is_none());

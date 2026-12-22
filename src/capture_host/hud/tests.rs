@@ -255,7 +255,7 @@ fn finish_without_a_manifest_fails_without_leaving_effects_json() {
 }
 
 #[test]
-fn hud_targets_map_selection_and_reject_camera_or_invalid_frames() {
+fn hud_targets_map_selection_and_reject_invalid_frames() {
     let spec = start_spec(HudOptions::default(), HudCameraFrame::Circle);
     assert!(matches!(
         hud_capture_target(&spec).unwrap(),
@@ -293,7 +293,7 @@ fn hud_targets_map_selection_and_reject_camera_or_invalid_frames() {
 }
 
 #[test]
-fn hud_command_starts_clean_video_and_rejects_camera_toggle() {
+fn hud_command_starts_clean_video_and_allows_live_camera_toggle() {
     let dir = temp_dir("hud-start");
     let audio = FakeTimeline::default();
     let engine = FakeEngine::new(Arc::new(FakeTranscriber));
@@ -384,7 +384,7 @@ const HUD_CAPTURE_MANIFEST: &str = r#"{
     "missing_permissions": []
 }"#;
 
-struct ManifestEngine;
+pub(super) struct ManifestEngine;
 
 struct ManifestRecording {
     dir: PathBuf,
@@ -431,6 +431,8 @@ impl Sealed for ManifestSealed {
             gaps: 0,
             audio_stopped_at_ms: None,
             missing_transcript: None,
+            transcript_pending: false,
+            deferred_transcript: None,
         })
     }
 }
@@ -470,6 +472,32 @@ fn start_hud_take(host: &mut CaptureHost, audio: &FakeTimeline) -> PathBuf {
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("HUD take never started");
+}
+
+#[test]
+fn hud_finish_without_an_active_take_replies_error_not_finished() {
+    let dir = temp_dir("hud-finish-missing");
+    let audio = FakeTimeline::default();
+    let mut host = CaptureHost::with(Arc::new(ManifestEngine), Some(dir.clone())).unwrap();
+    let _ = super::engine::take_test_acks();
+    host.hud_command(
+        HudCommand::new(900_003, 9, 4, HudCommandBody::Finish),
+        CaptureInstant::now(),
+        &audio,
+    )
+    .unwrap();
+    let acks = super::engine::take_test_acks();
+    let finish = acks
+        .into_iter()
+        .find(|ack| ack.cmd_id == 900_003)
+        .expect("Finish command acknowledgment");
+    assert!(
+        matches!(finish.result, Err(ref error) if error.code == "finish_failed"),
+        "missing take must not report Ok(Finished): {:?}",
+        finish.result
+    );
+    host.shutdown(&audio);
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
