@@ -4,6 +4,28 @@ import CoreGraphics
 /// unfolded upright with Settings › Labs › Join the keyboard when unfolded), where delete sits
 /// (and shift only when `duoPutsShiftOnRow3` is false), as on the split keyboard (`buildSplitKeys`).
 nonisolated extension KeyboardLayout {
+    /// Where the Duo's letters page puts its `.` (a web search, URL or email field's, or Labs ›
+    /// Comma and period keys'): row 3's right end, mirroring shift at its left one, in the room
+    /// delete leaves by sitting on row 4. nil where the page wants no `.`, its rows have one
+    /// (Dvorak's row 1), or row 3 has no key's width free there.
+    static func duoRow3Period(
+        layer: KeyboardLayer,
+        field: KeyboardFieldKind,
+        commaPeriodKeys: Bool,
+        keys: [(kind: KeyKind, row: Int, frame: CGRect)],
+        right: CGFloat,
+        gap: CGFloat
+    ) -> CGRect? {
+        let period = KeyKind.character(".")
+        guard layer == .letters,
+              commaPeriodKeys || field.keysRightOfSpace(width: 0).contains(where: { $0.0 == period }),
+              !keys.contains(where: { $0.kind == period }),
+              let last = keys.filter({ $0.row == 2 }).map(\.frame).max(by: { $0.maxX < $1.maxX }),
+              right - last.width >= last.maxX + gap - 0.001
+        else { return nil }
+        return CGRect(x: right - last.width, y: last.minY, width: last.width, height: last.height)
+    }
+
     /// Row 4 on row 1's ten columns (`pitch` from `left`): the page key (123, or ABC on the 123
     /// pages) on the first and the globe on the second, or with no globe the emoji key there,
     /// or with neither the page key on both; shift on the third when `shiftOnBottomRow` is true,
@@ -11,7 +33,7 @@ nonisolated extension KeyboardLayout {
     /// eighth and half the ninth and return on the rest, one and a half letters each. Delete is
     /// where it is in every language, layout, page and field. The Hex key, where Settings ›
     /// Keyboard › Hex key puts it in the row, and a field's extras the page's rows don't have
-    /// (`.` `/` in a URL field, `@` `.` in an email field, `.` in a web search field) take a
+    /// (`/` in a URL field, `@` in an email field; `.` is on row 3, `duoRow3Period`) take a
     /// column each from the space bar, which keeps at least one.
     static func duoBottomRow(
         layer: KeyboardLayer,

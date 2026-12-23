@@ -1166,8 +1166,13 @@ when the globe is hidden (either by iOS or by Settings › Keyboard › Globe ke
 column (the split keyboard has none); with neither, 123 takes both. The globe's list still
 reaches Apple's Emoji keyboard, and emoji suggestions still show in the strip. The Hex key,
 where Settings › Keyboard › Hex key puts it in the row, and a field's extras the rows don't
-already have (`.` `/` in a URL field, `@` `.` in an email field, `.` in web search; Dvorak's `.`
-is on row 1) each take a column from the space bar, which keeps at least one. Spatial
+already have (`/` in a URL field, `@` in an email field) each take a column from the space bar,
+which keeps at least one. A field's `.` (URL, email and web search), and Labs › Comma and period
+keys', is at row 3's right end instead, one letter-key wide, mirroring shift at the left end
+(`KeyboardLayout.duoRow3Period`; owner, Dec 23 2026: "why is the period button at the bottom and
+not at the third row where there's empty space"), split or joined, on every layout but Dvorak,
+whose `.` is on row 1. No letter moves for it, and a plain text field, which has no `.`, leaves
+that end empty. Spatial
 autocorrect, swipe typing and the missed-space reading take the keys as drawn
 (`TypingDecoder.Keys`), and Dvorak's neighbouring-key columns
 (`KeyboardLanguage.keyCoordinates`) are exact there. An iPhone and an iPad keep Apple's row 3.
@@ -1205,9 +1210,9 @@ iOS 26.5 and 27.2 simulators). Upright on an iPhone (and on a floating iPad keyb
 row stands on Apple's columns: 123 (and emoji) to z's right edge, the space bar from x, a
 letter-wide `.`, and a return 1.75 keys' pitch wide to the edge, so the bar ends a quarter
 pitch sooner than in a text field (Apple's: 6.7–99.3, 105.3–287, 293–326.7 and 332.3–395.7 pt
-on a 402 pt iPhone; Hex's within 0.5 pt). Turned, and on the Duo split, it takes
-the URL and email fields' row, the `.` a letter wide beside the bar; on the Duo's joined
-keyboards the `.` takes a column from the space bar (`duoBottomRow`). A docked iPad keeps its
+on a 402 pt iPhone; Hex's within 0.5 pt). Turned, it takes
+the URL and email fields' row, the `.` a letter wide beside the bar; on the Duo the `.` is at
+row 3's right end (`duoRow3Period`). A docked iPad keeps its
 text row, as Apple's does (its `.` stays on row 3, iPad mini, iPadOS 27.2). Only that key
 changes: everything else treats the field as text (`KeyboardFieldKind.takesWords`), so
 autocorrect, swipe typing, suggestions, smart punctuation, the emoji key and emoji
@@ -1262,15 +1267,12 @@ screenshots beside Apple's; no physical iPhone run checks it.
 Settings › Labs › Comma and
 period keys (off by default, `experiments.commaPeriodKeys`, App Group) puts a comma just
 left of the space bar and a period just right of it, both a letter wide, on the letters page
-in a plain text field. On the joined keyboard the comma starts where the bar used to start
-and the period ends where it used to end, the bar moving inward at both ends; on the Duo's
-split keyboard the comma takes from the left half's bar and the period from the right
-half's, each bar keeping its inner edge. Neither is added unless the bar still holds a
-letter-wide space after them (on an upright iPhone showing both the globe and emoji keys
-with the Hex key beside space there isn't room, so they're skipped; on the Duo's split
-keyboard the left bar after the globe and shift is too short for the comma, so only the
-period is added there; on the Duo's other keyboards, with the Hex key in the row too, the bar
-keeps exactly one letter's width between them). A bar left exactly a letter wide counts,
+in a plain text field. The comma starts where the bar used to start and the period ends where it
+used to end, the bar moving inward at both ends. On the Duo the period is at row 3's right end
+instead (Shift and delete on the Duo's bottom row), so only the comma takes from the bar (the
+left half's, split). Neither is added unless the bar still holds a letter-wide space after them
+(on an upright iPhone showing both the globe and emoji keys with the Hex key beside space there
+isn't room, so they're skipped). A bar left exactly a letter wide counts,
 to a thousandth of a point. They type `,` and `.`
 with shift on too (they have no shifted symbols). The 123 and #+= pages, a URL, email or web
 search field (each keeps its own `.`, so there is never a second one), an iPad, and English's Dvorak letters,
@@ -1376,23 +1378,22 @@ unsplit keyboard centres it: QWERTY's ten, nine and seven step in half a key and
 half, as on Apple's split keyboard, and Dvorak's three rows of ten are a straight grid, five
 keys a half in every row. The 123 and #+= pages keep their rows at the sides, with the
 page toggle leading row 3 on the left (`#+= . , ? | ? ! '` on English's 123 page).
-The space bars extend to the halves' inner ends. Delete is right of the right bar, beside
-return, on every layout, page and field. Shift is left of the left bar on letters layouts
-other than Dvorak, where it takes `;`'s leading column on row 3 (`⇧ Q J K X`). Where shift or
-the page toggle leads row 3, the left space bar takes its width. Row 4 is 123 (ABC on both
-punctuation pages), the globe when enabled, shift if on row 4, and a space bar on the left, and a
-space bar, the field's extras, the Hex key when it sits in the row, delete and return on the
-right. Row 4's halves are five keys wide whatever the letters, so where row 1's halves are
-six (German's, Norwegian's, Swedish's, Russian's and Ukrainian's own layouts), the space bars
-end a column short of the letters' inner ends. The split has no emoji key, so the left space bar
-is 88.5 pt with the globe (139.9 pt without) when shift is next to it, and 145.5 pt
-(196.9 pt without) otherwise; the right bar is 140.6 pt in a text field. The globe's list still reaches Apple's Emoji keyboard, if it is
+Delete is right of the right bar, beside
+return, on every layout, page and field, and shift leads row 3. Row 4 is 123 (ABC on both
+punctuation pages), the globe when enabled, and a space bar on the left, and a space bar, the
+field's extras, the Hex key when it sits in the row, delete and return on the right. Each space
+bar runs to its half's inner edge, as far in as the furthest key of the rows above (owner, Dec 23
+2026: "why is the space not going over the full length"): the sixth column on German's,
+Norwegian's, Swedish's, Russian's and Ukrainian's own layouts, half a key past T on QWERTY, under
+G and V, and the fifth column on Dvorak and the 123 and #+= pages. The split has no emoji key, so
+the left space bar is 196.9 pt on Dvorak, 225.4 pt on QWERTY and 253.9 pt on Russian (51.4 pt
+less with the globe), and the right one 140.6, 169.1 and 197.6 pt in a text or web search field.
+The globe's list still reaches Apple's Emoji keyboard, if it is
 added; Hex's own emoji panel opens only where the Duo shows no globe (Shift and delete on the
-Duo's bottom row), and emoji suggestions still show in the strip. A field's extras the page
-already has (Dvorak's `.`, and `. / @` on the 123 page) aren't repeated, and the right space bar
-keeps at least a key's width: where the extras and the Hex key would leave it less (a URL or
-email field, 46.3 pt with `.` `/` narrowed to 90% of their widths, and with the Hex key in the
-row too, 51%), they narrow alike, and delete and return keep theirs. Delete's word slide works
+Duo's bottom row), and emoji suggestions still show in the strip. A field's `.` is at row 3's
+right end (`duoRow3Period`), under row 1's last key; its other extras aren't repeated where the
+page already has them (`. / @` on the 123 page), and the right space bar keeps at least a key's
+width beside them and the Hex key. Delete's word slide works
 as on the other postures: from delete, each key width left, over the right space bar, deletes
 a word.
 The strip sits over the right half, where Apple's predictions are. The Full
@@ -1410,8 +1411,7 @@ one above the other on the right half stay so for them, and a tap on the right s
 under the letter above it. The missed-space reading takes the two bars as one, across the
 middle they meet at (`TypingDecoder.Keys.space`), so shift and delete are no longer under it;
 its half-key slack past each end still reaches a little way into them, as it does beside the
-joined keyboards' one bar. Where row 1's halves are six keys, the rectangle also spans the one or
-two inner letter columns above the middle, as it did before. Apple's split
+joined keyboards' one bar. Apple's split
 follows its own Split Keyboard preference, which a keyboard extension
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›

@@ -1150,6 +1150,13 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             add(.delete, row: 2, x: right - row3ModW, w: row3ModW, label: "delete")
         }
 
+        if shiftAndDeleteOnBottomRow, let period = duoRow3Period(
+            layer: layer, field: field, commaPeriodKeys: commaPeriodKeys, keys: drawn.map { ($0.kind, $0.row, $0.frame) },
+            right: right, gap: m.gap
+        ) {
+            add(.character("."), row: 2, x: period.minX, w: period.width, label: ".")
+        }
+
         // Row 4: 123/ABC, globe?, emoji?, space, field extras (@ . / . /), Hex, return.
         let layoutField: KeyboardFieldKind = field.isNumberPad ? .text : field
         // On a bottom row 40 pt tall or more the emoji key takes only the middle of its keycap, as
@@ -1284,10 +1291,13 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         }
 
         // Settings › Labs › Comma and period keys: a comma just left of the space bar and
-        // a period just right of it, taking their width from it, where the bar still holds a
-        // letter-wide key and a space besides both.
+        // a period just right of it (unless it is on the Duo's row 3), taking their width from
+        // it, where the bar still holds a letter-wide key and a space besides both.
         if commaPeriodKeys {
-            Self.addCommaPeriodKeys(to: &drawn, keyWidth: referenceW, gap: m.gap, comma: !noCommaKey)
+            Self.addCommaPeriodKeys(
+                to: &drawn, keyWidth: referenceW, gap: m.gap, comma: !noCommaKey,
+                period: !drawn.contains { $0.kind == .character(".") }
+            )
         }
 
         // Touch targets: split every gap down the middle; outer keys reach the edges, and row 1

@@ -3,10 +3,10 @@ import CoreGraphics
 /// The split keyboard: each half laid out and tiled with its own touch targets.
 extension KeyboardLayout {
     /// The split keyboard: the unsplit keyboard's rows cut down the middle, each half pushed to
-    /// the keyboard's side with Apple's key sizes; two space bars at row 4's inner ends, shift
-    /// left of the left one when it isn't on row 3, and delete right of the right one, as
-    /// on the Duo's joined keyboards (`duoBottomRow`), delete in the one place on every layout,
-    /// page and field; and touch targets that tile each half but leave the middle to no key. No
+    /// the keyboard's side with Apple's key sizes; two space bars filling row 4 up to the
+    /// halves' inner edges, shift left of the left one when it isn't on row 3, and delete right
+    /// of the right one, as on the Duo's joined keyboards (`duoBottomRow`), delete in the one
+    /// place on every layout, page and field; and touch targets that tile each half but leave the middle to no key. No
     /// emoji key: its room is the left space bar's.
     static func buildSplitKeys(
         width: CGFloat,
@@ -81,13 +81,17 @@ extension KeyboardLayout {
             return addRow(rows[row], row: row, inset: inset)
         }
         let (leftEdge, rightEdge) = edges[0]
+        if let period = Self.duoRow3Period(
+            layer: layer, field: field, commaPeriodKeys: commaPeriodKeys, keys: drawn.map { ($0.kind, $0.row, $0.frame) },
+            right: right, gap: G.gap
+        ) {
+            add(.character("."), row: 2, x: period.minX, w: period.width, label: ".", rightHalf: true)
+        }
 
-        // Row 4's halves are five columns wide whatever rows 1 to 3 hold (the six-key halves of
-        // German's, the Nordic, Russian and Ukrainian layouts reach a column further in), so its
-        // space bars meet the middle at the same place on every layout: under each half's fifth
-        // column from the side.
-        let innerLeftEnd = left + 5 * p - G.gap
-        let innerRightStart = right - 5 * p + G.gap
+        // Row 4 fills each half: its space bars reach in as far as the furthest key of the rows
+        // above (Russian's six-key halves, QWERTY's G and V half a key past its T).
+        let innerLeftEnd = edges.map(\.0).max() ?? leftEdge
+        let innerRightStart = edges.map(\.1).min() ?? rightEdge
 
         // Row 4, left half: the page key, the globe, shift if it isn't on row 3, then space.
         var x = left
@@ -105,8 +109,8 @@ extension KeyboardLayout {
         add(.space, row: 3, x: x, w: innerLeftEnd - x, label: "space", rightHalf: false)
 
         // Right half: a space bar from the inner end, the field's extras the page doesn't already
-        // have (Dvorak's row 1 has `.`, the 123 page `. / @`), Hex (when it sits in the row),
-        // delete, one key wide, and return in the corner, as the joined keyboards order them.
+        // have (the letters' `.` is on row 3, or Dvorak's row 1, and the 123 page has `. / @`),
+        // Hex (when it sits in the row), delete, one key wide, and return in the corner, as the joined keyboards order them.
         // Delete and return keep their places; the space bar keeps at least a key's width, and
         // where the extras and Hex would leave it less (a URL or email field), they narrow alike.
         let deleteX = right - G.returnWidth - G.gap - G.keyWidth
@@ -129,10 +133,14 @@ extension KeyboardLayout {
         add(.returnKey, row: 3, x: right - G.returnWidth, w: G.returnWidth, label: "return", rightHalf: true)
 
         // Settings › Labs › Comma and period keys: a comma just left of the left half's
-        // space bar and a period just right of the right half's, taking their width from the
-        // bars, where each still holds a letter-wide key and a space besides it.
+        // space bar and, where row 3 has no room for it, a period just right of the right
+        // half's, taking their width from the bars, where each still holds a letter-wide key
+        // and a space besides it.
         if commaPeriodKeys {
-            Self.addSplitCommaPeriodKeys(to: &drawn, keyWidth: G.keyWidth, gap: G.gap, comma: !noCommaKey)
+            Self.addSplitCommaPeriodKeys(
+                to: &drawn, keyWidth: G.keyWidth, gap: G.gap, comma: !noCommaKey,
+                period: !onPage.contains(.character("."))
+            )
         }
 
         // Touch targets: each half tiles from its side to half a gap past its inner key; the
