@@ -79,7 +79,7 @@ each page's title lined up with its cards' leading edge. An iPhone (compact widt
   **Languages**: Hinglish (Hindi in Latin letters), Greeklish (Greek in Latin letters),
   Korean keyboard (두벌식), Swipe typing in more languages (on until turned off) and German spatial autocorrect
   (greyed, its value kept, unless Autocorrect and Spatial autocorrect are on); **Keyboard
-  layout**: Comma and period keys, Punctuation on the period key, Quick accents, ABC under the
+  layout**: Tools in the bar, Comma and period keys, Punctuation on the period key, Quick accents, ABC under the
   emoji key, Key colors (its Color menu below the switch while it's on) and Join the
   keyboard when unfolded (only on a foldable iPhone, `FullKeyboardView.isFoldable`);
   **Typing**: Smart context autocorrect (on until turned off on 6 GB+ iPhones, where the app

@@ -17,24 +17,26 @@ pub(super) fn copy(
     lease: Option<super::Lease>,
 ) {
     spawn("hex-card-copy", move || {
-        let _lease = lease;
-        #[cfg(target_os = "macos")]
-        let copied = crate::screenshots::save::copy_saved(&path, recording);
-        #[cfg(not(target_os = "macos"))]
-        let copied: anyhow::Result<()> = {
-            let _ = (&path, recording);
-            Err(anyhow::anyhow!("cards copy on macOS only"))
-        };
-        let note = match copied {
-            Ok(()) => copied_note(recording),
-            Err(_) => {
-                tracing::warn!("could not copy the capture");
-                tr("Couldn't copy")
+        with_pool(move || {
+            let _lease = lease;
+            #[cfg(target_os = "macos")]
+            let copied = crate::screenshots::save::copy_saved(&path, recording);
+            #[cfg(not(target_os = "macos"))]
+            let copied: anyhow::Result<()> = {
+                let _ = (&path, recording);
+                Err(anyhow::anyhow!("cards copy on macOS only"))
+            };
+            let note = match copied {
+                Ok(()) => copied_note(recording),
+                Err(_) => {
+                    tracing::warn!("could not copy the capture");
+                    tr("Couldn't copy")
+                }
+            };
+            if let Some(overlay) = overlay {
+                overlay.update(move |s, tx| s.note(id, note.to_owned(), tx));
             }
-        };
-        if let Some(overlay) = overlay {
-            overlay.update(move |s, tx| s.note(id, note.to_owned(), tx));
-        }
+        });
     });
 }
 
@@ -163,10 +165,13 @@ pub(crate) fn open_in_player(path: PathBuf) {
 
 /// Bind destructive commands to the file first handed to this card.
 /// Never follow symlinks or accept a directory, even a renamed one.
+/// Leaves out ctime: macOS bumps it when it tags new files with xattrs
+/// (provenance, Spotlight) shortly after they are written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Identity {
     #[cfg(unix)]
-    inode: (u64, u64, i64, i64),
+    inode: (u64, u64),
+    created: Option<std::time::SystemTime>,
     modified: std::time::SystemTime,
     len: u64,
 }
@@ -181,7 +186,8 @@ impl Identity {
         }
         Some(Self {
             #[cfg(unix)]
-            inode: (m.dev(), m.ino(), m.ctime(), m.ctime_nsec()),
+            inode: (m.dev(), m.ino()),
+            created: m.created().ok(),
             modified: m.modified().ok()?,
             len: m.len(),
         })
@@ -193,7 +199,15 @@ pub(super) fn checked_trash(
     expected: Option<Identity>,
     trash: impl FnOnce(&Path) -> bool,
 ) -> bool {
-    expected.is_some() && Identity::read(path) == expected && trash(path)
+    if expected.is_none() || Identity::read(path) != expected {
+        tracing::warn!(path = %path.display(), "card file changed or is gone; not moving it to the Trash");
+        return false;
+    }
+    let ok = trash(path);
+    if !ok {
+        tracing::warn!(path = %path.display(), "could not move the card file to the Trash");
+    }
+    ok
 }
 
 pub(super) fn delete(
@@ -205,8 +219,10 @@ pub(super) fn delete(
     std::thread::Builder::new()
         .name("hex-card-trash".into())
         .spawn(move || {
-            let ok = checked_trash(&path, identity, move_to_trash);
-            overlay.update(move |s, tx| s.deleted(id, ok, tx));
+            with_pool(move || {
+                let ok = checked_trash(&path, identity, move_to_trash);
+                overlay.update(move |s, tx| s.deleted(id, ok, tx));
+            });
         })
         .is_ok()
 }
@@ -214,10 +230,12 @@ pub(super) fn delete(
 /// Legacy history also calls this for annotation bundles.
 pub(crate) fn trash(path: PathBuf) {
     spawn("hex-card-trash", move || {
-        if !move_to_trash(&path) {
-            tracing::warn!("could not trash the capture");
-            crate::feedback::play(crate::feedback::Tone::Error);
-        }
+        with_pool(move || {
+            if !move_to_trash(&path) {
+                tracing::warn!("could not trash the capture");
+                crate::feedback::play(crate::feedback::Tone::Error);
+            }
+        });
     });
 }
 
@@ -238,4 +256,15 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(error) = std::thread::Builder::new().name(name.into()).spawn(work) {
         tracing::warn!(%error, "could not start {name}");
     }
+}
+
+/// AppKit work on a worker thread needs its own autorelease pool.
+#[cfg(target_os = "macos")]
+fn with_pool<R>(work: impl FnOnce() -> R) -> R {
+    objc2::rc::autoreleasepool(|_| work())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_pool<R>(work: impl FnOnce() -> R) -> R {
+    work()
 }

@@ -2,7 +2,10 @@ use super::tests::shot;
 use super::*;
 use crate::app_settings::ScreenshotCorner::{self, *};
 
-fn a11y_node<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn a11y_node<'a>(
+    node: &'a rune::rune_json::Value,
+    key: &str,
+) -> Option<&'a rune::rune_json::Value> {
     if node["key"].as_str() == Some(key) {
         return Some(node);
     }
@@ -386,7 +389,7 @@ fn default_off_delete_failure_keeps_the_card_and_shows_the_note() {
 
 #[test]
 fn delete_controls_name_when_confirmation_is_on_or_off() {
-    fn find<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    fn find<'a>(node: &'a rune::rune_json::Value, key: &str) -> Option<&'a rune::rune_json::Value> {
         if node["key"].as_str() == Some(key) {
             return Some(node);
         }
@@ -456,6 +459,30 @@ fn replaced_files_and_symlinks_never_reach_trash() {
     std::fs::remove_dir(dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn metadata_only_changes_still_reach_trash() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!(
+        "hex-stack-meta-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("shot.png");
+    std::fs::write(&path, b"image").unwrap();
+    let identity = files::Identity::read(&path);
+    // Bumps ctime without touching contents, like macOS tagging xattrs.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(files::checked_trash(&path, identity, |_| true));
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+
 #[test]
 fn focus_menu_and_drag_each_pause_auto_close() {
     for interaction in 0..3 {
@@ -478,6 +505,37 @@ fn focus_menu_and_drag_each_pause_auto_close() {
         step(&mut s, held + 1. + AUTO_CLOSE_S, &mut tx, true);
         assert!(s.get(id).is_none());
     }
+}
+
+#[test]
+fn auto_close_keeps_unsaved_temporary_lease_cards_until_dismissed() {
+    let mut s = Cards::still(Vec::new(), (800., 600.), None);
+    let temporary_lease: Lease = std::sync::Arc::new(());
+    let temporary = s.insert(shot([80, 50]), None, None, None, Some(temporary_lease));
+    let restorable_lease: Lease = std::sync::Arc::new(());
+    let durable = s.insert_with(
+        shot([60, 40]),
+        None,
+        None,
+        None,
+        Some(restorable_lease),
+        true,
+    );
+    let plain = s.push(shot([32, 24]), None, None);
+    s.land();
+    let mut tx = Tx::default();
+    step(&mut s, 0., &mut tx, true);
+    step(&mut s, AUTO_CLOSE_S, &mut tx, true);
+    assert!(s.get(temporary).is_some(), "unsaved temporary card stays");
+    assert!(s.get(durable).is_none(), "durable lease card auto-closes");
+    assert!(s.get(plain).is_none(), "durable card auto-closes");
+    assert!(s.closed.iter().all(|card| card.id != temporary));
+
+    // Manual dismiss still closes a temporary card without keeping it for
+    // Restore.
+    s.retire(temporary);
+    assert!(s.get(temporary).is_none());
+    assert!(s.closed.iter().all(|card| card.id != temporary));
 }
 
 #[test]
@@ -730,6 +788,198 @@ fn a_dragged_button_stays_mounted_unseen_until_its_drag_ends() {
     rt.frame(0.);
     assert_eq!(rt.state.file_drag, None);
     assert!(source(&rt).is_none());
+}
+
+#[test]
+fn stack_order_moves_newest_between_ends_for_bottom_and_top_corners() {
+    use crate::app_settings::ScreenshotStackOrder::{NewestFirst, OldestFirst};
+    for corner in [BottomLeft, BottomRight, TopLeft, TopRight] {
+        let top = matches!(corner, TopLeft | TopRight);
+        for order in [NewestFirst, OldestFirst] {
+            let mut s = stack(corner);
+            s.layout.order = order;
+            s.land();
+            let slots = s.slots();
+            assert_eq!(slots[0].0, s.cards[0].id, "oldest stays first");
+            assert_eq!(slots[1].0, s.cards[1].id, "newest stays last");
+            let (oldest, newest) = (slots[0].1, slots[1].1);
+            let newest_at_top = newest[1] < oldest[1];
+            let expected_top = top == (order == NewestFirst);
+            assert_eq!(newest_at_top, expected_top, "{corner:?} {order:?}");
+            assert_eq!(
+                order.label_for_corner(corner),
+                if expected_top {
+                    "Newest at top"
+                } else {
+                    "Newest at bottom"
+                }
+            );
+            let in_corner = if top {
+                slots
+                    .iter()
+                    .min_by(|a, b| a.1[1].total_cmp(&b.1[1]))
+                    .map(|(id, _)| *id)
+                    .unwrap()
+            } else {
+                slots
+                    .iter()
+                    .max_by(|a, b| (a.1[1] + a.1[3]).total_cmp(&(b.1[1] + b.1[3])))
+                    .map(|(id, _)| *id)
+                    .unwrap()
+            };
+            assert_eq!(
+                in_corner == s.cards[1].id,
+                order == NewestFirst,
+                "{corner:?} {order:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn oldest_first_keeps_trim_evicting_oldest_and_inserts_newest_at_outer_end() {
+    use crate::app_settings::ScreenshotStackOrder::OldestFirst;
+    let screen = (800., 348.);
+    let mut s = Cards::still(Vec::new(), screen, None);
+    s.layout.order = OldestFirst;
+    let ids: Vec<u64> = (0..4).map(|_| s.push(shot([80, 50]), None, None)).collect();
+    let kept: Vec<u64> = s.cards.iter().map(|card| card.id).collect();
+    assert_eq!(kept, ids[2..]);
+    let retired: Vec<u64> = s.closed.iter().map(|card| card.id).collect();
+    assert_eq!(retired, ids[..2]);
+    let slots = s.slots();
+    assert_eq!(slots[0].0, ids[2], "oldest stays first");
+    assert_eq!(slots[1].0, ids[3], "newest stays last");
+    assert_eq!(
+        s.get(ids[3]).unwrap().flight.target(),
+        slots[1].1,
+        "newest targets its outer slot"
+    );
+    assert!(
+        slots[1].1[1] < slots[0].1[1],
+        "newest sits at the outer top end with the stack in a bottom corner"
+    );
+}
+
+#[test]
+fn changing_stack_order_reflows_an_open_stack() {
+    use crate::app_settings::ScreenshotStackOrder::OldestFirst;
+    let mut s = stack(BottomRight);
+    let area = Some([40., 32., 900., 640.]);
+    s.position_on(None, (960., 720.), area);
+    let id = s.cards[1].id;
+    let before = s.get(id).unwrap().flight.target();
+    assert_eq!(before, s.slots()[1].1);
+    s.layout.order = OldestFirst;
+    s.position_on(None, (960., 720.), area);
+    let after = s.get(id).unwrap().flight.target();
+    assert_eq!(after, s.slots()[1].1);
+    assert_ne!(before, after);
+    assert_eq!(s.get(id).unwrap().flight.rect(), after);
+}
+
+fn card_runtime(cards: Cards) -> rune::Runtime<Cards> {
+    let screen = cards.screen;
+    let mut rt = crate::rune_ui::offscreen::runtime(
+        cards,
+        card::view,
+        screen,
+        rune::Env {
+            system_dark: true,
+            scale: 2.,
+        },
+        rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES),
+    );
+    rt.settle_all();
+    rt.frame(0.);
+    rt
+}
+
+fn dismiss_button(rt: &rune::Runtime<Cards>) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("card-1-dismiss"))
+        .expect("dismiss button")
+}
+
+#[test]
+fn dismiss_tooltip_names_the_saved_folder_or_not_saved() {
+    let mut saved = Cards::still(vec![shot([80, 50])], (420., 504.), Some(0));
+    saved.save_folder = "~/Fallback".into();
+    let rt = card_runtime(saved);
+    let button = dismiss_button(&rt);
+    let expected_saved = crate::desktop::i18n::tr_fill(
+        "Dismiss · Kept in {}",
+        &crate::rune_ui::controls::folder_label(Path::new("/tmp")),
+    );
+    assert_eq!(button.help.as_deref(), Some(expected_saved.as_str()));
+    assert_eq!(
+        button.label.as_deref(),
+        Some(crate::desktop::i18n::tr("Dismiss"))
+    );
+
+    let mut temporary = Cards::still(Vec::new(), (420., 504.), None);
+    let lease: Lease = std::sync::Arc::new(());
+    let id = temporary.insert(shot([80, 50]), None, None, None, Some(lease));
+    temporary.land();
+    temporary.hovered = Some(id);
+    let rt = card_runtime(temporary);
+    let button = dismiss_button(&rt);
+    let expected_temporary = crate::desktop::i18n::tr("Dismiss · Not saved").to_owned();
+    assert_eq!(button.help.as_deref(), Some(expected_temporary.as_str()));
+}
+
+#[test]
+fn first_dismiss_notice_fires_once_for_saved_cards_only() {
+    let mut tx = Tx::default();
+    // Auto-close retires a card without the manual-dismiss notice.
+    let mut auto = Cards::still(vec![shot([80, 50])], (800., 600.), None);
+    auto.hint_notice_ready = true;
+    step(&mut auto, 0., &mut tx, true);
+    step(&mut auto, AUTO_CLOSE_S, &mut tx, true);
+    assert!(auto.cards.is_empty());
+    assert!(auto.hint_notices.is_empty());
+    assert!(!auto.dismiss_hint_shown);
+
+    // Overflow trim retires the oldest without the notice too.
+    let mut overflow = Cards::still(Vec::new(), (800., 348.), None);
+    overflow.hint_notice_ready = true;
+    for _ in 0..3 {
+        overflow.push(shot([80, 50]), None, None);
+    }
+    assert!(overflow.hint_notices.is_empty());
+    assert!(!overflow.dismiss_hint_shown);
+
+    // A temporary lease card is not saved: dismissing it shows nothing.
+    let mut temporary = Cards::still(Vec::new(), (800., 600.), None);
+    temporary.hint_notice_ready = true;
+    let lease: Lease = std::sync::Arc::new(());
+    let id = temporary.insert(shot([80, 50]), None, None, None, Some(lease));
+    temporary.land();
+    temporary.close(id, &mut tx);
+    assert!(temporary.hint_notices.is_empty());
+    assert!(!temporary.dismiss_hint_shown);
+
+    // The first manual dismiss of a saved card shows the notice once.
+    let mut saved = Cards::still(vec![shot([80, 50]), shot([60, 40])], (800., 600.), None);
+    saved.hint_notice_ready = true;
+    let (first, second) = (saved.cards[0].id, saved.cards[1].id);
+    saved.close(first, &mut tx);
+    assert_eq!(saved.hint_notices.len(), 1);
+    assert_eq!(
+        saved.hint_notices[0],
+        crate::desktop::i18n::tr_fill(
+            "Saved in {} · also in History",
+            &crate::rune_ui::controls::folder_label(Path::new("/tmp")),
+        )
+    );
+    assert!(saved.dismiss_hint_shown);
+    saved.close(second, &mut tx);
+    assert_eq!(
+        saved.hint_notices.len(),
+        1,
+        "only the first dismiss shows it"
+    );
 }
 
 #[test]
