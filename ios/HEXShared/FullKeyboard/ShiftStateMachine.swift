@@ -159,14 +159,19 @@ nonisolated enum DoubleSpacePeriod {
 
     /// `lastSpaceAt` is when this keyboard typed the space now before the cursor (nil if
     /// anything else happened since). Requires a letter, digit or closing mark right before
-    /// that space.
+    /// that space, and never fires right before existing horizontal whitespace so fast repeat
+    /// space taps there keep inserting spaces.
     static func shouldReplace(
         before: String?,
+        after: String? = nil,
         lastSpaceAt: TimeInterval?,
         now: TimeInterval,
         field: KeyboardFieldKind = .text
     ) -> Bool {
         guard field.takesWords, let before, let lastSpaceAt, now - lastSpaceAt <= window, now >= lastSpaceAt else {
+            return false
+        }
+        if let next = after?.first, next.isWhitespace, !next.isNewline {
             return false
         }
         guard before.last == " " else { return false }

@@ -37,6 +37,9 @@ extension FullKeyboardEngineTests {
         select("X", after: "1", before: " next")
         tap(.space)
         XCTAssertEqual(target.text, "1  next")
+        now += 0.1
+        tap(.space)
+        XCTAssertEqual(target.text, "1   next", "fast repeat space after replacing selection before whitespace inserts another space")
     }
 
     func testSpaceCorrectsInsideSingleQuotes() {
@@ -69,7 +72,7 @@ extension FullKeyboardEngineTests {
         engine.configureForField()
         tap(.delete)
         tap(.space)
-        XCTAssertEqual(target.text, "say ‘the’ next")
+        XCTAssertEqual(target.text, "say ‘the’  next")
     }
 
     func testSpaceReplacesNoQuoteWhenTheHostHidesItsStyle() {
@@ -84,20 +87,45 @@ extension FullKeyboardEngineTests {
         tap(.space)
         tap(.delete)
         tap(.space)
-        XCTAssertEqual(field.text, "say ‘teh’ next")
+        XCTAssertEqual(field.text, "say ‘teh’  next")
     }
 
     func testNextWordKeepsTheFinishedWordWhileTheHostLagsTheHeldSpace() throws {
-        target = LaggingField(text: "the quick thank")
+        target = LaggingField(text: "the quick ")
         target.insertText(" fox")
         target.adjustTextPosition(byCharacterOffset: -4)
         engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: engine.autocorrect)
         engine.letterOdds = try XCTUnwrap(TypingDecoderModel.bundled("en"))
         engine.configureForField()
-        tap(.space)
+        engine.acceptSuggestion(suggestion("thank"))
         XCTAssertEqual(target.text, "the quick thank fox")
+        XCTAssertTrue(engine.spacePending)
         let you = try XCTUnwrap(engine.suggestions.first { $0.kind == .nextWord && $0.replacement == "you" })
         engine.acceptSuggestion(you)
         XCTAssertEqual(target.text, "the quick thank you fox")
+    }
+
+    func testExplicitSpaceBeforeWhitespaceWorksWhileHostLagsAndEchoes() {
+        let field = LaggingField(text: "tooth")
+        field.insertText(" toto")
+        field.adjustTextPosition(byCharacterOffset: -5)
+        target = field
+        engine = FullKeyboardEngine(suggestionExecution: .immediate, target: field, autocorrect: engine.autocorrect)
+        engine.clock = { [unowned self] in self.now }
+        engine.configureForField()
+
+        tap(.space)
+        XCTAssertEqual(field.text, "tooth  toto")
+        // Late echo reporting pre-insert context while host is behind.
+        engine.textDidChange()
+
+        now += 0.1
+        tap(.space)
+        XCTAssertEqual(field.text, "tooth   toto", "fast repeat space while host lags inserts another space, not a period")
+        engine.textDidChange()
+
+        now += 0.1
+        tap(.space)
+        XCTAssertEqual(field.text, "tooth    toto")
     }
 }

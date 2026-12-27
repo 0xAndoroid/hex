@@ -1,20 +1,18 @@
 import Foundation
 
-/// The space after a word mid-sentence, where the text after the cursor already starts with a
-/// space or a closing mark (TestFlight: "Tapping on a word to select it, and then quickly
-/// typing in a correction doesn't account for the trailing space and you end up with 2 spaces
-/// inserted"). A picked suggestion, or a space after a typed or swiped word (corrected or
-/// not), types no second space there: the space is held, and goes in only if the next key
-/// starts another word, as a swiped word's does (`spaceAfterSwipedWord`). "brown" in "brown
-/// fox" selected, "black" and space typed, reads "black fox"; "cat" next reads "black cat
-/// fox". A mark goes against the word ("black, fox"), delete takes the held space back (so an
-/// autocorrection's revert follows as after a typed space, `offeringRevert`), and moving the
-/// cursor drops it.
+/// Automatic spacing after a picked suggestion mid-sentence, where the text after the cursor
+/// already starts with a space or a closing mark, and after a word before a closing mark. A
+/// picked suggestion types no second space there: the space is held (`spacePending`), and goes
+/// in only if the next key starts another word, as a swiped word's does (`spaceAfterSwipedWord`).
+/// "brown" in "brown fox" selected and "black" picked reads "black fox"; "cat" next reads "black
+/// cat fox". A mark goes against the word ("black, fox"), delete takes the held space back (so
+/// an autocorrection's or emoji pick's revert follows as after a typed space, `offeringRevert`),
+/// and moving the cursor drops it.
 ///
-/// Apple's keyboard (black box, iOS 27.2, a UITextField) types the second space after a typed
-/// word, corrected or not ("black  fox"); a picked suggestion steps over the space after the
-/// cursor, and a word typed next then joins the one after it ("black catfox"). Hex holds the
-/// space instead, which reads right both ways.
+/// Explicit space-bar taps before existing horizontal whitespace always insert a space
+/// immediately, matching Apple's keyboard (black box, iOS 27.2, a UITextField: typing a word
+/// and pressing Space before an existing space inserts " "). Before a closing mark, typed and
+/// suggestion paths keep holding their space as before.
 @MainActor
 extension FullKeyboardEngine {
     /// Marks a space never goes before: closing punctuation, quotes and apostrophes.
@@ -22,21 +20,31 @@ extension FullKeyboardEngine {
     /// French puts a space before these (`FrenchSpacing`), so there they take it as usual.
     static let frenchSpacedMarks: Set<Character> = ["?", "!", ";", ":", "»"]
 
-    /// Whether the text after the cursor starts with what a space after the word before it
-    /// would double: a space (not a line break) or a closing mark.
-    var textAfterSeparates: Bool {
-        guard let first = target.documentContextAfterInput.map(SmartPunctuation.plain)?.first else { return false }
-        if first.isWhitespace { return !first.isNewline }
-        guard Self.closingMarks.contains(first) else { return false }
+    /// Whether the text after the cursor starts with horizontal whitespace (not a line break).
+    var textAfterIsSpace: Bool {
+        guard let first = target.documentContextAfterInput?.first else { return false }
+        return first.isWhitespace && !first.isNewline
+    }
+
+    /// Whether the text after the cursor starts with a closing mark that takes no space before it.
+    var textAfterIsClosingMark: Bool {
+        guard let first = target.documentContextAfterInput.map(SmartPunctuation.plain)?.first,
+              !first.isWhitespace, Self.closingMarks.contains(first) else { return false }
         let french = [KeyboardLanguage.french, .frenchCanadian, .frenchSwiss].contains(layout.language)
         return !(french && Self.frenchSpacedMarks.contains(first))
     }
 
-    /// Whether the space bar holds its space rather than typing it: right after a word or a
-    /// mark, before a space, or right after a word, before a closing mark.
+    /// Whether the text after the cursor starts with what an automatic space after a word
+    /// would double: horizontal whitespace (not a line break) or a closing mark.
+    var textAfterSeparates: Bool {
+        textAfterIsSpace || textAfterIsClosingMark
+    }
+
+    /// Whether the space bar holds its space rather than typing it: right after a word, before
+    /// a closing mark. Explicit taps before existing horizontal whitespace always insert a space.
     var holdsTypedSpace: Bool {
-        guard let last = typingContext?.last, !last.isWhitespace, textAfterSeparates else { return false }
-        return target.documentContextAfterInput?.first?.isWhitespace == true || last.isLetter || last.isNumber
+        guard let last = typingContext?.last, last.isLetter || last.isNumber else { return false }
+        return textAfterIsClosingMark
     }
 
     /// Whether a held space waits for the next key: nothing has changed since it was held.

@@ -39,7 +39,8 @@ final class FullKeyboardEngine {
     var touchOrder: [Int] = []
     var lastSpaceAt: TimeInterval?
     /// The text before the cursor just after a suggestion typed its word and a space (or held
-    /// it, `spacePending`). A space typed next, while the text is still that, is swallowed.
+    /// it, `spacePending`). A space typed next is swallowed unless the cursor sits before
+    /// existing horizontal whitespace, where an explicit space tap inserts immediately.
     var suggestionSpaceBefore: String?
     /// Unified shadow state around Hex's own inserts and deletes (`FullKeyboardEngine+HostText`).
     var hostShadow: HostShadowText?
@@ -1281,11 +1282,22 @@ final class FullKeyboardEngine {
         swipedWord = nil
         let now = clock()
         if replacesSelectionWithSpace(at: now) { return }
+        if spacePending, textAfterIsSpace {
+            // Clear the held marker before inserting so synchronous host echoes and `didEdit()`
+            // never observe a stale `spacePending` state.
+            suggestionSpaceBefore = nil
+            insert(" ", source: "key")
+            if let previousSwiped { rememberFinishedSwipedWord(previousSwiped) }
+            lastSpaceAt = now
+            typingLog?.context("space")
+            return
+        }
         if let before = suggestionSpaceBefore {
             suggestionSpaceBefore = spacePending ? before : nil
             // Swallowing types and deletes nothing, so a host that lags is read as Hex typed.
             if before == typingContext, before.last == " " || suggestionSpaceBefore != nil {
-                // Typed or held (`spacePending`) already; it counts, so a quick second press types ". ".
+                // Typed or held (`spacePending` before a closing mark) already; it counts, so a
+                // quick second press types ". ".
                 typingLog?.edit("space_swallowed", [TypingLogField("after", .string("suggestion"))])
                 lastSpaceAt = now
                 tokenTaps.removeAll()
@@ -1296,7 +1308,13 @@ final class FullKeyboardEngine {
             }
         }
         let beforeSpace = typingContext
-        if DoubleSpacePeriod.shouldReplace(before: beforeSpace, lastSpaceAt: lastSpaceAt, now: now, field: field) {
+        if DoubleSpacePeriod.shouldReplace(
+            before: beforeSpace,
+            after: target.documentContextAfterInput,
+            lastSpaceAt: lastSpaceAt,
+            now: now,
+            field: field
+        ) {
             typingLog?.edit("double_space_period", [
                 TypingLogField("deleted", .string(" ")),
                 TypingLogField("inserted", .string(". ")),

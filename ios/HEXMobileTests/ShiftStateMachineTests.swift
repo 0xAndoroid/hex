@@ -212,6 +212,10 @@ final class ShiftStateMachineTests: XCTestCase {
         XCTAssertFalse(DoubleSpacePeriod.shouldReplace(before: " ", lastSpaceAt: 10, now: 10.1), "start of field")
         XCTAssertFalse(DoubleSpacePeriod.shouldReplace(before: nil, lastSpaceAt: 10, now: 10.1), "no context")
         XCTAssertFalse(DoubleSpacePeriod.shouldReplace(before: "late", lastSpaceAt: 10, now: 10.1), "cursor moved")
+        XCTAssertFalse(DoubleSpacePeriod.shouldReplace(before: "tooth ", after: " toto", lastSpaceAt: 10, now: 10.1), "before existing space")
+        XCTAssertFalse(DoubleSpacePeriod.shouldReplace(before: "tooth ", after: "\ttoto", lastSpaceAt: 10, now: 10.1), "before existing tab")
+        XCTAssertFalse(DoubleSpacePeriod.shouldReplace(before: "tooth ", after: "\u{00A0}toto", lastSpaceAt: 10, now: 10.1), "before existing NBSP")
+        XCTAssertTrue(DoubleSpacePeriod.shouldReplace(before: "tooth ", after: "\ntoto", lastSpaceAt: 10, now: 10.1), "before newline is end of line")
     }
 
     // MARK: - Layers and fields

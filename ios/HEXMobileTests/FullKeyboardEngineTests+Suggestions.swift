@@ -131,37 +131,64 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(field.text, "pretty ", "a host that reports the keys' own edit leaves it swallowed")
     }
 
-    /// TestFlight: "Tapping on a word to select it, and then quickly typing in a correction
-    /// doesn't account for the trailing space and you end up with 2 spaces inserted."
-    func testASpaceBeforeASpaceMidSentenceIsHeldForTheNextWord() {
-        typeOverBrown()
-        type("black ")
-        XCTAssertEqual(target.text, "the quick black fox", "one space, not two")
-        tap(.space)
-        XCTAssertEqual(target.text, "the quick black fox", "nor after a second press")
-        type("cat")
-        XCTAssertEqual(target.text, "the quick black cat fox", "the next word gets the space")
-        tap(.space)
-        punctuate(",")
-        XCTAssertEqual(target.text, "the quick black cat, fox", "a mark goes against the word")
-
-        target.adjustTextPosition(byCharacterOffset: 4)
-        engine.textDidChange()
-        type(" jumps")
+    func testExplicitSpaceBeforeWhitespaceInsertsImmediatelyIncludingFastRepeats() {
+        target.onTextDidChange = { [unowned self] in self.engine.textDidChange() }
+        type("tooth toto")
         target.adjustTextPosition(byCharacterOffset: -5)
         engine.textDidChange()
+        XCTAssertEqual(target.documentContextBeforeInput, "tooth")
+        XCTAssertEqual(target.documentContextAfterInput, " toto")
+
         tap(.space)
-        XCTAssertEqual(target.text, "the quick black cat, fox  jumps", "after a space, a space you asked for")
+        XCTAssertEqual(target.text, "tooth  toto", "first explicit space before existing whitespace inserts immediately")
+        XCTAssertEqual(target.cursorIndex, 6)
+
+        now += 0.1
+        tap(.space)
+        XCTAssertEqual(target.text, "tooth   toto", "fast repeat before existing whitespace inserts another space, not a period")
+        XCTAssertEqual(target.cursorIndex, 7)
+
+        now += 0.1
+        tap(.space)
+        XCTAssertEqual(target.text, "tooth    toto", "further fast repeat keeps inserting spaces")
+
+        // Before closing punctuation, the distinct closing-mark hold rule stays unchanged.
+        target = FixtureTextTarget(text: "tooth,")
+        target.autocapitalizationType = UITextAutocapitalizationType.none
+        target.adjustTextPosition(byCharacterOffset: -1)
+        engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: engine.autocorrect)
+        engine.clock = { [unowned self] in self.now }
+        engine.configureForField()
+        tap(.space)
+        XCTAssertEqual(target.text, "tooth,", "space before a closing mark remains held")
+        XCTAssertTrue(engine.spacePending)
+        type("ok")
+        XCTAssertEqual(target.text, "tooth ok,", "next word before a closing mark materializes the held space")
+
+        // Ordinary end-of-word contexts (end of line before newline, end of field) keep double-space period.
+        target = FixtureTextTarget(text: "tooth\ntoto")
+        target.autocapitalizationType = UITextAutocapitalizationType.none
+        target.adjustTextPosition(byCharacterOffset: -5)
+        engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: engine.autocorrect)
+        engine.clock = { [unowned self] in self.now }
+        engine.configureForField()
+        tap(.space)
+        now += 0.15
+        tap(.space)
+        XCTAssertEqual(target.text, "tooth. \ntoto", "double-space period stays active before a newline")
     }
 
-    /// A held space reads as a typed one for the strip and the keys' page: the strip offers the
-    /// next word (never the finished word's completions), a pick goes in after the held space
-    /// rather than in the finished word's place, and 123 goes back to ABC.
+    /// A held automatic space from a picked suggestion reads as a typed one for the strip: the
+    /// strip offers the next word (never the finished word's completions), a pick goes in after
+    /// the held space rather than in the finished word's place, and explicit Space on 123 inserts
+    /// its space and returns to ABC.
     func testAHeldSpaceOffersTheNextWordAndGoesBackToLetters() throws {
         typeOverBrown()
         engine.letterOdds = try XCTUnwrap(TypingDecoderModel.bundled("en"))
-        type("thank ")
+        type("than")
+        engine.acceptSuggestion(suggestion("thank"))
         XCTAssertEqual(target.text, "the quick thank fox")
+        XCTAssertTrue(engine.spacePending)
         XCTAssertTrue(engine.suggestions.allSatisfy { $0.kind == .nextWord }, "\(engine.suggestions.map(\.replacement))")
         let you = try XCTUnwrap(engine.suggestions.first { $0.replacement == "you" })
         engine.acceptSuggestion(you)
@@ -171,24 +198,24 @@ extension FullKeyboardEngineTests {
         tap(.layerSwitch(.numbers))
         tap(.character("7"))
         tap(.space)
-        XCTAssertEqual(target.text, "the quick thank you 7 fox")
-        XCTAssertEqual(engine.layout.layer, .letters, "a held space goes back to ABC as a typed one does")
+        XCTAssertEqual(target.text, "the quick thank you 7  fox")
+        XCTAssertEqual(engine.layout.layer, .letters, "explicit space goes back to ABC")
     }
 
-    func testAnAutocorrectionMidSentenceHoldsItsSpaceAndDeleteStillOffersTheRevert() {
+    func testAnAutocorrectionBeforeWhitespaceInsertsSpaceAndDeleteOffersRevert() {
         type("see  ok")
         target.adjustTextPosition(byCharacterOffset: -3)
         engine.textDidChange()
         type("teh ")
-        XCTAssertEqual(target.text, "see the ok")
-        XCTAssertNotEqual(engine.suggestions.first?.kind, .revert, "not before delete, as after a typed space")
+        XCTAssertEqual(target.text, "see the  ok", "autocorrection on explicit space inserts the space")
+        XCTAssertNotEqual(engine.suggestions.first?.kind, .revert, "not before delete, as after any typed space")
         tap(.delete)
-        XCTAssertEqual(target.text, "see the ok", "delete takes the held space")
+        XCTAssertEqual(target.text, "see the ok", "delete takes the typed space")
         XCTAssertEqual(engine.suggestions.first?.kind, .revert)
         engine.acceptSuggestion(engine.suggestions[0])
         XCTAssertEqual(target.text, "see teh ok", "the strip puts back what was typed")
         tap(.space)
-        XCTAssertEqual(target.text, "see teh ok", "space keeps it, with no second space")
+        XCTAssertEqual(target.text, "see teh  ok", "explicit space keeps the reverted word and inserts a space")
     }
 
     /// X and TestFlight: "when you type the word of an emoji it suggests and replaces that word
@@ -227,12 +254,15 @@ extension FullKeyboardEngineTests {
         typeOverBrown()
         type("blac")
         engine.acceptSuggestion(suggestion("black"))
-        XCTAssertEqual(target.text, "the quick black fox")
-        now += 0.15
-        tap(.space)
-        XCTAssertEqual(target.text, "the quick black fox", "the space after the cursor is the one")
+        XCTAssertEqual(target.text, "the quick black fox", "automatic spacing holds space before existing whitespace")
+        XCTAssertTrue(engine.spacePending)
         type("cat")
-        XCTAssertEqual(target.text, "the quick black cat fox")
+        XCTAssertEqual(target.text, "the quick black cat fox", "next word materializes the held space automatically")
+
+        engine.acceptSuggestion(suggestion("cats"))
+        XCTAssertEqual(target.text, "the quick black cats fox")
+        punctuate(",")
+        XCTAssertEqual(target.text, "the quick black cats, fox", "closing mark attaches against a held suggestion")
 
         target.adjustTextPosition(byCharacterOffset: 4)
         engine.textDidChange()
@@ -241,13 +271,107 @@ extension FullKeyboardEngineTests {
         target.adjustTextPosition(byCharacterOffset: -1)
         engine.textDidChange()
         engine.acceptSuggestion(suggestion("jumped"))
-        XCTAssertEqual(target.text, "the quick black cat fox jumped.", "no space before a closing mark")
+        XCTAssertEqual(target.text, "the quick black cats, fox jumped.", "no automatic space before a closing mark")
         for mark in [",", "!", "?", ";", ":", ")", "\"", "'", "’", "”"] {
             let field = FixtureTextTarget(text: "word" + mark)
             field.adjustTextPosition(byCharacterOffset: -1)
             let keys = FullKeyboardEngine(suggestionExecution: .immediate, target: field, autocorrect: AutocorrectEngine(learnedWords: LearnedWordsStore(defaults: defaults)))
             XCTAssertTrue(keys.textAfterSeparates, mark)
         }
+    }
+
+    func testExplicitSpaceAfterHeldSuggestionInsertsSpaceImmediately() {
+        typeOverBrown()
+        type("blac")
+        engine.acceptSuggestion(suggestion("black"))
+        XCTAssertEqual(target.text, "the quick black fox")
+        XCTAssertTrue(engine.spacePending)
+
+        now += 0.15
+        tap(.space)
+        XCTAssertNil(engine.suggestionSpaceBefore, "inserting after spacePending must not leave a stale pending marker")
+        XCTAssertFalse(engine.spacePending)
+        XCTAssertEqual(target.text, "the quick black  fox", "explicit space tap inserts a space right after a held suggestion")
+
+        now += 0.1
+        tap(.space)
+        XCTAssertEqual(target.text, "the quick black   fox", "fast repeat space after held suggestion inserts another space, not a period")
+
+        // A single explicit space after a held suggestion followed by the next word keeps normal spacing.
+        target = FixtureTextTarget()
+        target.autocapitalizationType = UITextAutocapitalizationType.none
+        engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: engine.autocorrect)
+        engine.clock = { [unowned self] in self.now }
+        engine.configureForField()
+        typeOverBrown()
+        type("blac")
+        engine.acceptSuggestion(suggestion("black"))
+        tap(.space)
+        type("cat")
+        XCTAssertEqual(target.text, "the quick black cat fox")
+
+        // Held suggestion before closing punctuation keeps the closing-mark hold rule unchanged.
+        target = FixtureTextTarget(text: "word.")
+        target.autocapitalizationType = UITextAutocapitalizationType.none
+        target.adjustTextPosition(byCharacterOffset: -1)
+        engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: engine.autocorrect)
+        engine.clock = { [unowned self] in self.now }
+        engine.configureForField()
+        engine.acceptSuggestion(suggestion("words"))
+        XCTAssertEqual(target.text, "words.")
+        tap(.space)
+        XCTAssertEqual(target.text, "words.", "closing-mark suggestion hold stays unchanged")
+        XCTAssertTrue(engine.spacePending)
+    }
+
+    func testSwipeBeforeWhitespaceKeepsAutomaticSpacingAndHonorsExplicitSpace() throws {
+        let (field, plane) = try swipeKeyboard("the quick  fox")
+        var t: TimeInterval = 100
+        plane.engine.clock = { t }
+        field.adjustTextPosition(byCharacterOffset: -4)
+        plane.engine.textDidChange()
+
+        swipe("black", on: plane)
+        XCTAssertEqual(field.text, "the quick black fox", "swiping before existing space adds no extra trailing space")
+        tap(.character("c"), on: plane)
+        XCTAssertEqual(field.text, "the quick black c fox", "typing after swipe still adds automatic space")
+
+        let (field2, plane2) = try swipeKeyboard("the quick  fox")
+        var t2: TimeInterval = 100
+        plane2.engine.clock = { t2 }
+        field2.adjustTextPosition(byCharacterOffset: -4)
+        plane2.engine.textDidChange()
+
+        swipe("black", on: plane2)
+        XCTAssertEqual(field2.text, "the quick black fox")
+        tap(.space, on: plane2)
+        XCTAssertEqual(field2.text, "the quick black  fox", "explicit space after swipe before whitespace inserts immediately")
+        t2 += 0.1
+        tap(.space, on: plane2)
+        XCTAssertEqual(field2.text, "the quick black   fox", "fast repeat space after swipe before whitespace inserts another space")
+    }
+
+    func testTrackpadPositioningBeforeWhitespaceAllowsImmediateExplicitSpace() {
+        type("tooth toto")
+        let spaceStart = point(.space)
+        engine.touchBegan(id: 1, at: spaceStart)
+        engine.holdSpace(forTouch: 1)
+        XCTAssertTrue(engine.isTrackpadActive)
+        // Move cursor left onto the position right before the existing space ("tooth| toto").
+        var dx: CGFloat = 0
+        while target.cursorIndex > 5, dx > -160 {
+            dx -= 2
+            engine.touchMoved(id: 1, to: CGPoint(x: spaceStart.x + dx, y: spaceStart.y))
+        }
+        engine.touchEnded(id: 1, at: CGPoint(x: spaceStart.x + dx, y: spaceStart.y))
+        XCTAssertEqual(target.cursorIndex, 5)
+        XCTAssertEqual(target.text, "tooth toto", "lifting trackpad inserts no space")
+
+        tap(.space)
+        XCTAssertEqual(target.text, "tooth  toto", "explicit space after trackpad placement inserts immediately")
+        now += 0.1
+        tap(.space)
+        XCTAssertEqual(target.text, "tooth   toto", "fast repeat after trackpad placement inserts another space")
     }
 
     func testFrenchKeepsTheSpaceBeforeItsSpacedMarks() {
