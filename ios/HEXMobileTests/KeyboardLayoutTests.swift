@@ -1341,6 +1341,49 @@ final class KeyboardLayoutTests: XCTestCase {
         }
     }
 
+    /// Backspace's inner third is a space target on every Duo row-4 layout without changing
+    /// either drawn keycap. The remaining two thirds, including the centre and delete swipes,
+    /// stay Backspace.
+    func testDuoSpaceOwnsTheInnerThirdOfBackspaceHitRegion() throws {
+        let shapes: [(CGFloat, KeyboardOrientation, KeyboardPosture, CGFloat, Bool)] = [
+            (452, .portrait, .cover, 7, false),
+            (528, .landscape, .cover, 75, false),
+            (655, .portrait, .unfoldedTall, 7, false),
+            (801, .portrait, .unfoldedWide, 75, false),
+            (801, .portrait, .unfoldedWide, 75, true),
+        ]
+        for (width, orientation, posture, inset, joins) in shapes {
+            for layer in [KeyboardLayer.letters, .numbers, .symbols] {
+                let layout = KeyboardLayout(
+                    width: width, orientation: orientation, layer: layer, language: .english,
+                    letters: .dvorak, posture: posture, windowInset: inset, joinsUnfoldedKeyboard: joins
+                )
+                let postureName = joins ? "joined" : "split"
+                let name = "\(posture) \(postureName) \(layer)"
+                let delete = try XCTUnwrap(layout.key(.delete), name)
+                var spaceCandidate = layout.keys.filter { $0.kind == .space && $0.frame.midX < delete.frame.minX }
+                    .max { $0.frame.maxX < $1.frame.maxX }
+                if spaceCandidate == nil { spaceCandidate = try XCTUnwrap(layout.key(.space), name) }
+                let space = try XCTUnwrap(spaceCandidate, name)
+                let boundary = delete.frame.minX + delete.frame.width * KeyboardLayout.duoDeleteSpaceFraction
+                XCTAssertEqual(space.hitFrame.maxX, boundary, accuracy: 0.001, name)
+                XCTAssertEqual(delete.hitFrame.minX, boundary, accuracy: 0.001, name)
+                let y = delete.frame.midY
+                XCTAssertEqual(layout.hitTest(CGPoint(x: boundary - 0.01, y: y))?.kind, .space, name)
+                XCTAssertEqual(layout.hitTest(CGPoint(x: boundary + 0.01, y: y))?.kind, .delete, name)
+                XCTAssertEqual(layout.hitTest(CGPoint(x: delete.frame.midX, y: y))?.kind, .delete, name)
+                XCTAssertEqual(layout.hitTest(CGPoint(x: delete.frame.maxX - 0.01, y: y))?.kind, .delete, name)
+                if layer == .letters {
+                    let decoderSpace = try XCTUnwrap(TypingDecoder.Keys(layout: layout)?.space, name)
+                    XCTAssertEqual(decoderSpace.maxX, layout.unsplitX(boundary), accuracy: 0.001, name)
+                }
+            }
+        }
+
+        XCTAssertFalse(KeyboardLayout.duoUsesDeleteSpaceBoundary(posture: .phone))
+        XCTAssertTrue(KeyboardLayout.duoUsesDeleteSpaceBoundary(posture: .cover))
+    }
+
     /// The Duo's joined keyboards (folded either way up, unfolded and turned, and unfolded
     /// upright joined): delete stays on row 4; Dvorak shift and the 123/#+= toggle lead row 3
     /// and give their column to space. A field's extras the rows have aren't repeated, and the

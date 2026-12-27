@@ -960,6 +960,14 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
 
     // MARK: - Building
 
+    /// Whether the Duo's row-4 Backspace shares its inner third with the space bar.
+    /// Keep this predicate and fraction centralized so the boundary stays identical in
+    /// every Duo posture and page, while iPhone and iPad hit targets remain untouched.
+    static let duoDeleteSpaceFraction: CGFloat = 1.0 / 3.0
+    static func duoUsesDeleteSpaceBoundary(posture: KeyboardPosture) -> Bool {
+        posture.putsShiftAndDeleteOnBottomRow
+    }
+
     static func letterWidth(innerWidth: CGFloat, metrics: KeyboardMetrics, columns: Int = 10) -> CGFloat {
         (innerWidth - 2 * metrics.side - CGFloat(columns - 1) * metrics.gap) / CGFloat(columns)
     }
@@ -1325,6 +1333,15 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 let x0 = i == 0 ? 0 : (rowKeys[i - 1].frame.maxX + item.frame.minX) / 2
                 let x1 = i == rowKeys.count - 1 ? width : (item.frame.maxX + rowKeys[i + 1].frame.minX) / 2
                 var hit = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+                if row == 3, Self.duoUsesDeleteSpaceBoundary(posture: posture) {
+                    if item.kind == .space, i + 1 < rowKeys.count, rowKeys[i + 1].kind == .delete {
+                        hit.size.width = rowKeys[i + 1].frame.minX + rowKeys[i + 1].frame.width * Self.duoDeleteSpaceFraction - hit.minX
+                    } else if item.kind == .delete, i > 0, rowKeys[i - 1].kind == .space {
+                        let boundary = item.frame.minX + item.frame.width * Self.duoDeleteSpaceFraction
+                        hit.origin.x = boundary
+                        hit.size.width = hit.maxX - boundary
+                    }
+                }
                 if row == 3, item.kind == .space, i > 0, rowKeys[i - 1].kind == .emoji {
                     // Apple's emoji key takes only the middle of its keycap, leaving a 9 pt strip
                     // beside the space bar that types nothing. Space takes half of it, keeping a

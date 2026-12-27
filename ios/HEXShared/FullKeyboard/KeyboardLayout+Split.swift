@@ -155,11 +155,22 @@ extension KeyboardLayout {
                 for (i, item) in items.enumerated() {
                     let x0 = i == 0 ? (half ? item.frame.minX - G.gap / 2 : 0) : (items[i - 1].frame.maxX + item.frame.minX) / 2
                     let x1 = i == items.count - 1 ? (half ? width : item.frame.maxX + G.gap / 2) : (item.frame.maxX + items[i + 1].frame.minX) / 2
+                    var hit = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+                    if row == 3, Self.duoUsesDeleteSpaceBoundary(posture: .unfoldedWide) {
+                        if item.kind == .space, i + 1 < items.count, items[i + 1].kind == .delete {
+                            hit.size.width = items[i + 1].frame.minX + items[i + 1].frame.width * Self.duoDeleteSpaceFraction - hit.minX
+                        } else if item.kind == .delete, i > 0, items[i - 1].kind == .space {
+                            let boundary = item.frame.minX + item.frame.width * Self.duoDeleteSpaceFraction
+                            let maxX = hit.maxX
+                            hit.origin.x = boundary
+                            hit.size.width = maxX - boundary
+                        }
+                    }
                     keys.append(KeyboardKey(
                         kind: item.kind,
                         row: row,
                         frame: item.frame,
-                        hitFrame: CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0),
+                        hitFrame: hit,
                         label: item.label,
                         shifted: item.shifted
                     ))
