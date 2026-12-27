@@ -36,7 +36,6 @@ final class AppleLiveTranscriber: LiveTranscriptSource {
     private var reading: Task<Void, Never>?
     private var accumulator = LiveTranscriptAccumulator()
     private var stopped = false
-    private var firstChunkAt: Date?
     /// Audio fed to the analyzer, in its own frames, for each buffer's start time.
     private var fedFrames: AVAudioFramePosition = 0
     /// When the analyzer was ready, from `init`, for the log.
@@ -144,7 +143,6 @@ final class AppleLiveTranscriber: LiveTranscriptSource {
 
     func append(_ pcm: Data) {
         guard !stopped, !pcm.isEmpty else { return }
-        if firstChunkAt == nil { firstChunkAt = Date() }
         guard analyzerFormat != nil else {
             pending.append(pcm)
             pendingBytes += pcm.count
