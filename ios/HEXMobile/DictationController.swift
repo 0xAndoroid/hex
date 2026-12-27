@@ -72,12 +72,14 @@ final class DictationController {
     let keyboardBridge: KeyboardBridge
     private let fileManager: FileManager
     let now: () -> TimeInterval
-    private let liveActivity = LiveActivityCoordinator()
+    let liveActivity = LiveActivityCoordinator()
 
     var jobGeneration: UInt64 = 0
     var modelPrepGeneration: UInt64 = 0
+    private var lastCompletedTranscriptGeneration: UInt64?
     /// The preparation now running, cancelled when a newer one replaces it.
     @ObservationIgnored var preparationTask: Task<Void, Never>?
+    private var startCaptureTask: Task<Void, Never>?
     private var meterTask: Task<Void, Never>?
     private var transcriptionTask: Task<Void, Never>?
     private var keyboardSessionTask: Task<Void, Never>?
@@ -510,6 +512,8 @@ final class DictationController {
 
     func cancelCurrentJob() {
         jobGeneration &+= 1
+        startCaptureTask?.cancel()
+        startCaptureTask = nil
         transcriptionTask?.cancel()
         transcriptionTask = nil
         liveActivity.endImmediately()
@@ -656,7 +660,8 @@ final class DictationController {
             publishKeyboardSnapshot()
         }
 
-        Task {
+        startCaptureTask?.cancel()
+        startCaptureTask = Task {
             let granted = await audio.requestPermission()
             guard self.jobGeneration == captureGeneration else { return }
             guard granted else {
@@ -821,6 +826,7 @@ final class DictationController {
                 let formatted = SignatureSettings().signed(stages.formatted)
                 self.recordingDuration = 0
                 self.transcript = formatted
+                self.lastCompletedTranscriptGeneration = captureGeneration
                 if keyboardJobID == nil && !formatted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.keyboardBridge.recordSuccessfulDictation()
                     if ClipboardHistorySettings().isEnabled {
@@ -874,9 +880,9 @@ final class DictationController {
                     return
                 }
                 self.recordingDuration = 0
-                self.liveActivity.endImmediately()
                 // Nothing was said: end quietly, as a capture too short to hold a word does.
                 if EmptyCapture.endsQuietly(error) {
+                    self.liveActivity.endImmediately()
                     self.setKeyboardMessage(nil)
                     self.refreshWarmExpiry()
                     self.transition(capture: .idle)
@@ -886,6 +892,11 @@ final class DictationController {
                     return
                 }
                 let message = UserFacingError.message(for: error, context: .transcription)
+                if session.copyToPasteboard {
+                    self.liveActivity.finishFailed(message: message)
+                } else {
+                    self.liveActivity.endImmediately()
+                }
                 self.setKeyboardMessage(keyboardJobID != nil ? message : nil)
                 self.transition(capture: .failed(
                     message: TimedMessage(text: message, at: self.now()),
@@ -1276,21 +1287,17 @@ final class DictationController {
     private func wireSystemIntentBus() {
         Task {
             await HexSystemCommandBus.shared.register { [weak self] command in
-                guard let self else { return nil }
+                guard let self else { return .failure(.unavailable) }
                 return await self.performSystemCommand(command)
             }
         }
     }
 
-    private func performSystemCommand(_ command: HexSystemCommand) async -> String? {
+    func performSystemCommand(_ command: HexSystemCommand) async -> Result<String, HexIntentError> {
         switch command {
         case .toggleDictation:
             if phase == .recording {
-                finishRecording()
-                if let task = transcriptionTask {
-                    await task.value
-                }
-                return transcript
+                return await finishSystemRecording()
             }
             followDictationLanguageSetting()
             if phase == .modelRequired || isFailedPhase {
@@ -1299,29 +1306,59 @@ final class DictationController {
             if phase == .preparingModel {
                 try? await waitUntilReady(timeoutSeconds: 10)
             }
-            guard phase == .ready else { return nil }
+            guard phase == .ready else {
+                let reason: String? = if case .failed(let message) = phase { message } else { nil }
+                return .failure(.modelNotReady(reason: reason))
+            }
             startRecording(copyToPasteboard: true)
-            return ""
-
-        case .stopDictation:
-            guard phase == .recording else { return transcript }
-            finishRecording()
-            if let task = transcriptionTask {
+            if let task = startCaptureTask {
                 await task.value
             }
-            return transcript
+            if case .recording = capture {
+                return .success("")
+            }
+            let reason: String = if case .failed(let message) = phase {
+                message
+            } else {
+                UserFacingError.Context.microphone.fallback
+            }
+            return .failure(.startFailed(reason: reason))
+
+        case .stopDictation:
+            guard phase == .recording else {
+                if case .failed(let message) = phase {
+                    return .failure(.transcriptionFailed(reason: message))
+                }
+                return .success("")
+            }
+            return await finishSystemRecording()
 
         case .cancelDictation:
             cancelCurrentJob()
-            return nil
+            return .success("")
 
         case .warmSession:
             if !keyboardSessionEnabled {
                 // A Shortcut warms once; Off stays Off for future app opens.
                 requestWarmSession()
             }
-            return nil
+            return .success("")
         }
+    }
+
+    private func finishSystemRecording() async -> Result<String, HexIntentError> {
+        let generation = jobGeneration
+        finishRecording()
+        if let task = transcriptionTask {
+            await task.value
+        }
+        if case .failed(let message) = phase {
+            return .failure(.transcriptionFailed(reason: message))
+        }
+        if lastCompletedTranscriptGeneration == generation {
+            return .success(transcript)
+        }
+        return .success("")
     }
 
     private var isFailedPhase: Bool {

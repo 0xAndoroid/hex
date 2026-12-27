@@ -14,7 +14,7 @@ nonisolated struct ToggleHexControlIntent: AppIntent {
     init() {}
 
     func perform() async throws -> some IntentResult {
-        await HexSystemCommandBus.shared.dispatch(.toggleDictation)
+        _ = try await HexSystemCommandBus.shared.dispatch(.toggleDictation).get()
         return .result()
     }
 }

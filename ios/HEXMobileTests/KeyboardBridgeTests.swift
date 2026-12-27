@@ -70,10 +70,13 @@ final class KeyboardBridgeTests: XCTestCase {
         )
         XCTAssertEqual(model.stagePhase, .transcribing)
         show(recording, at: t0 + 7, on: model)
-        XCTAssertEqual(model.stagePhase, .idle, "the job is over: the Hex key dictates again")
+        XCTAssertEqual(model.stagePhase, .failed, "an orphaned recording tells the user Hex stopped")
+        XCTAssertEqual(model.statusMessage, KeyboardSnapshot.orphanedJobMessage)
         XCTAssertNil(model.pendingCommand)
         XCTAssertNil(model.currentSnapshot.jobID)
         XCTAssertFalse(model.isWarmAvailable)
+        show(recording, at: t0 + 15, on: model)
+        XCTAssertEqual(model.stagePhase, .idle, "the orphaned-job notice expires back to idle")
 
         // A keyboard opened later, in this process or a new one, reads the same snapshot the same way.
         let later = KeyboardViewModel()
@@ -83,6 +86,9 @@ final class KeyboardBridgeTests: XCTestCase {
         show(transcribing, at: t0 + 2, on: later)
         XCTAssertEqual(later.stagePhase, .transcribing)
         show(transcribing, at: t0 + 7, on: later)
+        XCTAssertEqual(later.stagePhase, .failed)
+        XCTAssertEqual(later.statusMessage, KeyboardSnapshot.orphanedJobMessage)
+        show(transcribing, at: t0 + 15, on: later)
         XCTAssertEqual(later.stagePhase, .idle)
         XCTAssertTrue(
             KeyboardSnapshot(state: .recording, heartbeat: 0, expiresAt: 0, jobID: "handoff").isOrphanedJob(at: t0),

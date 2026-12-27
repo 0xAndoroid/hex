@@ -13,7 +13,7 @@ nonisolated struct DictateWithHexIntent: AudioRecordingIntent, LiveActivityInten
     init() {}
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let output = await HexSystemCommandBus.shared.dispatch(.toggleDictation) ?? ""
+        let output = try await HexSystemCommandBus.shared.dispatch(.toggleDictation).get()
         return .result(value: output)
     }
 }
@@ -29,7 +29,7 @@ nonisolated struct WarmHexKeyboardIntent: AppIntent {
     init() {}
 
     func perform() async throws -> some IntentResult {
-        await HexSystemCommandBus.shared.dispatch(.warmSession)
+        _ = await HexSystemCommandBus.shared.dispatch(.warmSession)
         return .result()
     }
 }

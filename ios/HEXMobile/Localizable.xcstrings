@@ -8096,6 +8096,224 @@
           }
         }
       }
+    },
+    "Couldn't dictate" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法听写"
+          }
+        }
+      }
+    },
+    "Couldn't dictate: Hex isn't ready right now. Nothing new was copied; open Hex and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法听写：Hex 目前尚未就绪。没有拷贝新内容，请打开 Hex 后再试一次。"
+          }
+        }
+      }
+    },
+    "Speech recognition isn't ready yet." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别尚未就绪。"
+          }
+        }
+      }
+    },
+    "Dictation couldn't finish." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听写未能完成。"
+          }
+        }
+      }
+    },
+    "Couldn't dictate: %@ Nothing new was copied; open Hex or try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法听写：%@ 没有拷贝新内容，请打开 Hex 或再试一次。"
+          }
+        }
+      }
+    },
+    "Couldn't download the cleanup model. Dictation still works without it—check your connection and tap Try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载清理模型。没有它仍可正常听写，请检查网络连接并轻点“再试一次”。"
+          }
+        }
+      }
+    },
+    "Couldn't download the cleanup model—your iPhone may be low on storage. Dictation still works without it; free up space and tap Try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载清理模型，这台 iPhone 的储存空间可能不足。没有它仍可正常听写，请释放空间后轻点“再试一次”。"
+          }
+        }
+      }
+    },
+    "Couldn't attach %lld pictures. Make sure the photos are downloaded to this iPhone and try again." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Couldn't attach %lld picture. Make sure the photo is downloaded to this iPhone and try again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Couldn't attach %lld pictures. Make sure the photos are downloaded to this iPhone and try again."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加 %lld 张图片。请确保图片已下载到这台 iPhone 后再试一次。"
+          }
+        }
+      }
+    },
+    "Hex couldn't open that file. Your vocabulary wasn't changed—try again or copy the file to On My iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hex 无法打开该文件。你的词汇表未作更改，请再试一次，或先将文件拷贝到“我的 iPhone”。"
+          }
+        }
+      }
+    },
+    "Hex couldn't open the share sheet. Try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hex 无法打开共享表单。请再试一次。"
+          }
+        }
+      }
+    },
+    "Hex couldn't write the file. Try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hex 无法写入该文件。请再试一次。"
+          }
+        }
+      }
+    },
+    "Couldn't download the translation languages. Check your connection and free space, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载翻译语言。请检查网络连接和可用储存空间后再试一次。"
+          }
+        }
+      }
+    },
+    "Couldn't save clipboard history—your iPhone may be low on storage. Free up space and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存剪贴板历史记录，这台 iPhone 的储存空间可能不足。请释放空间后再试一次。"
+          }
+        }
+      }
+    },
+    "Couldn't read clipboard history. Close and reopen the keyboard to try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取剪贴板历史记录。请关闭并重新打开键盘后再试一次。"
+          }
+        }
+      }
+    },
+    "Saved clipboard history was damaged and couldn't be read. New copies will still be saved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的剪贴板历史记录已损坏，无法读取。新复制的内容仍会继续保存。"
+          }
+        }
+      }
+    },
+    "Hex stopped in the background. Your last dictation wasn't saved—tap Dictate to try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hex 已在后台停止运行。上一次听写未能保存，请轻点“听写”再试一次。"
+          }
+        }
+      }
+    },
+    "Transcription timed out. Your last recording wasn't inserted—try dictating again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "转录超时。上一次录音未能插入，请重新听写。"
+          }
+        }
+      }
+    },
+    "Couldn't finish transcribing your interrupted dictation. Try dictating again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法完成中断听写的转录。请重新听写。"
+          }
+        }
+      }
+    },
+    "Hex didn't respond. Try again, or open Hex to restart the session." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hex 没有响应。请再试一次，或打开 Hex 重新启动会话。"
+          }
+        }
+      }
+    },
+    "Couldn't open Hex from the keyboard. Switch to the Hex app from your Home Screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从键盘打开 Hex。请从主屏幕切换到 Hex App。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

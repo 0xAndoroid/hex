@@ -7,17 +7,25 @@ import UIKit
 struct ClipboardHistorySettingsSection: View {
     @Environment(\.openURL) private var openURL
     @Binding var revision: Int
+    let store: ClipboardHistoryStore
     @State private var counts = ClipboardHistoryCounts(unpinnedClips: 0, pinnedClips: 0, dictations: 0)
+    @State private var storageError: ClipboardHistoryStore.StorageError?
     @State private var confirmingClear = false
+
+    init(revision: Binding<Int>, store: ClipboardHistoryStore = .shared, previewStorageError: ClipboardHistoryStore.StorageError? = nil) {
+        self._revision = revision
+        self.store = store
+        self._storageError = State(initialValue: previewStorageError ?? store.storageError)
+    }
 
     private var isEnabled: Bool {
         _ = revision
-        return ClipboardHistorySettings().isEnabled
+        return store.settings.isEnabled
     }
 
     private var retention: ClipboardRetention {
         _ = revision
-        return ClipboardHistorySettings().retention
+        return store.settings.retention
     }
 
     var body: some View {
@@ -30,7 +38,7 @@ struct ClipboardHistorySettingsSection: View {
                 isOn: Binding(
                     get: { isEnabled },
                     set: { enabled in
-                        ClipboardHistorySettings().setEnabled(enabled, store: .shared)
+                        store.settings.setEnabled(enabled, store: store)
                         refreshCounts()
                         revision += 1
                     }
@@ -49,6 +57,25 @@ struct ClipboardHistorySettingsSection: View {
         .onAppear {
             refreshCounts()
         }
+        .onReceive(store.$storageError) { error in
+            storageError = error
+        }
+
+        if let message = storageError?.userMessage {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(HexTheme.danger)
+                    .padding(.top, 1)
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(HexTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 16)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("clipboard-history-storage-error")
+        }
     }
 
     private var retentionRow: some View {
@@ -57,8 +84,8 @@ struct ClipboardHistorySettingsSection: View {
                 Menu {
                     ForEach(ClipboardRetention.allCases, id: \.self) { option in
                         Button {
-                            ClipboardHistorySettings().retention = option
-                            ClipboardHistoryStore.shared.reload()
+                            store.settings.retention = option
+                            store.reload()
                             refreshCounts()
                             revision += 1
                         } label: {
@@ -139,19 +166,19 @@ struct ClipboardHistorySettingsSection: View {
         .confirmationDialog("Clear clipboard history?", isPresented: $confirmingClear, titleVisibility: .visible) {
             if counts.unpinnedClips > 0 {
                 Button("Clear unpinned", role: .destructive) {
-                    ClipboardHistoryStore.shared.clearUnpinnedClips()
+                    store.clearUnpinnedClips()
                     refreshCounts()
                 }
             }
             if counts.pinnedClips > 0 {
                 Button("Clear all clips", role: .destructive) {
-                    ClipboardHistoryStore.shared.deleteAllClips()
+                    store.deleteAllClips()
                     refreshCounts()
                 }
             }
             if counts.totalClips == 0 && counts.dictations > 0 {
                 Button("Clear dictations", role: .destructive) {
-                    ClipboardHistoryStore.shared.clearUnpinnedDictations()
+                    store.clearUnpinnedDictations()
                     refreshCounts()
                 }
             }
@@ -163,7 +190,8 @@ struct ClipboardHistorySettingsSection: View {
     }
 
     private func refreshCounts() {
-        ClipboardHistoryStore.shared.reload()
-        counts = ClipboardHistoryStore.shared.counts()
+        store.reload()
+        counts = store.counts()
+        storageError = store.storageError
     }
 }

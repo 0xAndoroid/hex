@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// App Group settings for Settings › Labs › Keyboard › Clipboard history (OFF by default).
@@ -76,13 +77,35 @@ struct ClipboardHistorySettings {
 
 /// Serialized, atomic, owner-only (`0o600`), backup-excluded disk persistence.
 nonisolated private enum ClipboardFileIO {
+    enum ReadResult {
+        case missing
+        case entries([ClipboardEntry])
+        case readFailed
+        case corrupted
+    }
+
     static let queue = DispatchQueue(label: "anomaly.hex.clipboard-history.io", qos: .utility)
 
-    static func read(from url: URL) -> [ClipboardEntry]? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+    static func read(from url: URL) -> ReadResult {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            let ns = error as NSError
+            if (ns.domain == NSCocoaErrorDomain && ns.code == NSFileReadNoSuchFileError)
+                || (ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOENT)) {
+                return .missing
+            }
+            return .readFailed
+        }
+        guard !data.isEmpty else { return .corrupted }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
-        return try? decoder.decode([ClipboardEntry].self, from: data)
+        do {
+            return .entries(try decoder.decode([ClipboardEntry].self, from: data))
+        } catch {
+            return .corrupted
+        }
     }
 
     static func encode(_ entries: [ClipboardEntry]) -> Data? {
@@ -91,20 +114,25 @@ nonisolated private enum ClipboardFileIO {
         return try? encoder.encode(entries)
     }
 
-    static func write(_ data: Data, to url: URL) {
+    @discardableResult
+    static func write(_ data: Data, to url: URL) -> Bool {
         let fm = FileManager.default
         let folder = url.deletingLastPathComponent()
         var excluded = URLResourceValues()
         excluded.isExcludedFromBackup = true
 
-        try? fm.createDirectory(
-            at: folder,
-            withIntermediateDirectories: true,
-            attributes: [
-                .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
-                .posixPermissions: 0o700,
-            ]
-        )
+        do {
+            try fm.createDirectory(
+                at: folder,
+                withIntermediateDirectories: true,
+                attributes: [
+                    .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+                    .posixPermissions: 0o700,
+                ]
+            )
+        } catch {
+            return false
+        }
         var folderURL = folder
         try? folderURL.setResourceValues(excluded)
 
@@ -116,27 +144,55 @@ nonisolated private enum ClipboardFileIO {
                 .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
                 .posixPermissions: 0o600,
             ]
-        ) else { return }
+        ) else { return false }
 
         var tempResource = tempURL
         try? tempResource.setResourceValues(excluded)
 
         if rename(tempURL.path, url.path) != 0 {
             try? fm.removeItem(at: tempURL)
-            return
+            return false
         }
         var finalURL = url
         try? finalURL.setResourceValues(excluded)
+        return true
     }
 
-    static func remove(at url: URL) {
-        try? FileManager.default.removeItem(at: url)
+    @discardableResult
+    static func remove(at url: URL) -> Bool {
+        do {
+            try FileManager.default.removeItem(at: url)
+            return true
+        } catch {
+            let ns = error as NSError
+            if (ns.domain == NSCocoaErrorDomain && ns.code == NSFileNoSuchFileError)
+                || (ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOENT)) {
+                return true
+            }
+            return false
+        }
     }
 }
 
 /// Local-only JSON store in the shared App Group (`Library/Application Support/ClipboardHistory/clips.json`).
 @MainActor
-final class ClipboardHistoryStore {
+final class ClipboardHistoryStore: ObservableObject {
+    enum StorageError: Equatable, Sendable {
+        case saveFailed
+        case readFailed
+        case corruptedData
+
+        var userMessage: String {
+            switch self {
+            case .saveFailed:
+                String(localized: "Couldn't save clipboard history—your iPhone may be low on storage. Free up space and try again.")
+            case .readFailed:
+                String(localized: "Couldn't read clipboard history. Close and reopen the keyboard to try again.")
+            case .corruptedData:
+                String(localized: "Saved clipboard history was damaged and couldn't be read. New copies will still be saved.")
+            }
+        }
+    }
     static let maxRecentClips = 40
     static let maxPinnedClips = 30
     static let maxDictations = 30
@@ -156,7 +212,13 @@ final class ClipboardHistoryStore {
     let settings: ClipboardHistorySettings
     private let writesSynchronously: Bool
     private(set) var entries: [ClipboardEntry] = []
+    @Published private(set) var storageError: StorageError?
     private var loaded = false
+    private var persistGeneration: UInt64 = 0
+
+    var storageErrorMessage: String? {
+        storageError?.userMessage
+    }
 
     init(
         fileURL: URL? = ClipboardHistoryStore.defaultFileURL,
@@ -173,27 +235,48 @@ final class ClipboardHistoryStore {
     @discardableResult
     func reload(now: Date = Date()) -> [ClipboardEntry] {
         let diskEntries: [ClipboardEntry]
+        var shouldPersistNormalized = true
         if let fileURL {
             if !writesSynchronously {
                 ClipboardFileIO.queue.sync {}
             }
-            diskEntries = ClipboardFileIO.read(from: fileURL) ?? []
+            switch ClipboardFileIO.read(from: fileURL) {
+            case .missing:
+                if storageError == .readFailed || storageError == .corruptedData {
+                    storageError = nil
+                }
+                diskEntries = []
+            case .entries(let readEntries):
+                if storageError == .readFailed || storageError == .corruptedData {
+                    storageError = nil
+                }
+                diskEntries = readEntries
+            case .corrupted:
+                storageError = .corruptedData
+                diskEntries = []
+                shouldPersistNormalized = false
+            case .readFailed:
+                storageError = .readFailed
+                diskEntries = entries
+                shouldPersistNormalized = false
+            }
         } else {
             diskEntries = entries
         }
         loaded = true
         let normalized = Self.normalize(diskEntries, retention: settings.retention, now: now)
         entries = normalized
-        if normalized != diskEntries, fileURL != nil {
+        if shouldPersistNormalized, normalized != diskEntries, fileURL != nil {
             persist()
         }
         return entries
     }
 
     /// Seeds in-memory state for snapshot fixtures without writing to disk.
-    func loadPreviewEntries(_ preview: [ClipboardEntry]) {
+    func loadPreviewEntries(_ preview: [ClipboardEntry], storageError: StorageError? = nil) {
         loaded = true
         entries = preview
+        self.storageError = storageError
     }
 
     @discardableResult
@@ -294,7 +377,17 @@ final class ClipboardHistoryStore {
     func deleteAllClips() {
         if let fileURL, !loaded {
             if !writesSynchronously { ClipboardFileIO.queue.sync {} }
-            entries = ClipboardFileIO.read(from: fileURL) ?? []
+            switch ClipboardFileIO.read(from: fileURL) {
+            case .missing:
+                entries = []
+            case .entries(let readEntries):
+                entries = readEntries
+            case .corrupted:
+                storageError = .corruptedData
+                entries = []
+            case .readFailed:
+                storageError = .readFailed
+            }
             loaded = true
         }
         entries.removeAll { $0.kind == .clip }
@@ -409,19 +502,45 @@ final class ClipboardHistoryStore {
 
     private func persist() {
         guard let fileURL else { return }
+        persistGeneration &+= 1
+        let generation = persistGeneration
         if entries.isEmpty {
             if writesSynchronously {
-                ClipboardFileIO.remove(at: fileURL)
+                let ok = ClipboardFileIO.remove(at: fileURL)
+                applyPersistResult(succeeded: ok, generation: generation)
             } else {
-                ClipboardFileIO.queue.async { ClipboardFileIO.remove(at: fileURL) }
+                ClipboardFileIO.queue.async { [weak self] in
+                    let ok = ClipboardFileIO.remove(at: fileURL)
+                    Task { @MainActor [weak self] in
+                        self?.applyPersistResult(succeeded: ok, generation: generation)
+                    }
+                }
             }
             return
         }
-        guard let data = ClipboardFileIO.encode(entries) else { return }
+        guard let data = ClipboardFileIO.encode(entries) else {
+            applyPersistResult(succeeded: false, generation: generation)
+            return
+        }
         if writesSynchronously {
-            ClipboardFileIO.write(data, to: fileURL)
+            let ok = ClipboardFileIO.write(data, to: fileURL)
+            applyPersistResult(succeeded: ok, generation: generation)
         } else {
-            ClipboardFileIO.queue.async { ClipboardFileIO.write(data, to: fileURL) }
+            ClipboardFileIO.queue.async { [weak self] in
+                let ok = ClipboardFileIO.write(data, to: fileURL)
+                Task { @MainActor [weak self] in
+                    self?.applyPersistResult(succeeded: ok, generation: generation)
+                }
+            }
+        }
+    }
+
+    private func applyPersistResult(succeeded: Bool, generation: UInt64) {
+        guard generation == persistGeneration else { return }
+        if succeeded {
+            storageError = nil
+        } else {
+            storageError = .saveFailed
         }
     }
 

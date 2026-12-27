@@ -41,8 +41,15 @@ struct FeedbackForm: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = FeedbackDraft()
     @State private var picked: [PhotosPickerItem] = []
+    @State private var pictureWarning: String?
+    @State private var attachmentGeneration: UInt64 = 0
     @State private var sender = FeedbackSender()
     @State private var phase = Phase.editing
+
+    init(start: FeedbackFormStart, initialPictureWarning: String? = nil) {
+        self.start = start
+        self._pictureWarning = State(initialValue: initialPictureWarning)
+    }
     @FocusState private var messageFocused: Bool
     @FocusState private var emailFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -190,6 +197,22 @@ struct FeedbackForm: View {
 
         SettingsSectionHeader(title: "Pictures")
         pictures
+        if let pictureWarning {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(HexTheme.danger)
+                    .padding(.top, 1)
+                Text(pictureWarning)
+                    .font(.footnote)
+                    .foregroundStyle(HexTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, -6)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("feedback-picture-warning")
+        }
 
         SettingsCard {
             TextField(String(localized: "Email for a reply (optional)"), text: $draft.email)
@@ -327,15 +350,66 @@ struct FeedbackForm: View {
 
     // MARK: - Pictures
 
+    struct AttachmentOutcome: Equatable, Sendable {
+        let images: [Data]
+        let failedCount: Int
+    }
+
+    static func pictureAttachmentWarning(failedCount: Int) -> String? {
+        guard failedCount > 0 else { return nil }
+        return String(localized: "Couldn't attach \(failedCount) pictures. Make sure the photos are downloaded to this iPhone and try again.")
+    }
+
+    static func loadAttachments<Item: Sendable>(
+        _ items: [Item],
+        remainingSlots: Int,
+        loadData: @MainActor (Item) async throws -> Data?,
+        encodeJPEG: @escaping @Sendable (Data) -> Data? = { FeedbackImage.jpeg(fromPicked: $0) }
+    ) async -> AttachmentOutcome {
+        var attached: [Data] = []
+        var failed = 0
+        for item in items {
+            guard attached.count < remainingSlots else { break }
+            let data: Data?
+            do {
+                data = try await loadData(item)
+            } catch {
+                failed += 1
+                continue
+            }
+            guard let data else {
+                failed += 1
+                continue
+            }
+            let jpeg = await Task.detached(priority: .userInitiated) { encodeJPEG(data) }.value
+            if let jpeg {
+                attached.append(jpeg)
+            } else {
+                failed += 1
+            }
+        }
+        return AttachmentOutcome(images: attached, failedCount: failed)
+    }
+
     private func add(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
         picked = []
+        pictureWarning = nil
+        attachmentGeneration &+= 1
+        let generation = attachmentGeneration
+        let remaining = max(0, Feedback.imageLimit - draft.images.count)
         Task {
-            for item in items {
-                guard draft.images.count < Feedback.imageLimit,
-                      let data = try? await item.loadTransferable(type: Data.self) else { continue }
-                let jpeg = await Task.detached(priority: .userInitiated) { FeedbackImage.jpeg(fromPicked: data) }.value
-                if let jpeg { draft.images.append(jpeg) }
+            let outcome = await Self.loadAttachments(
+                items,
+                remainingSlots: remaining,
+                loadData: { try await $0.loadTransferable(type: Data.self) }
+            )
+            let room = max(0, Feedback.imageLimit - draft.images.count)
+            if room > 0 {
+                draft.images.append(contentsOf: outcome.images.prefix(room))
+            }
+            if attachmentGeneration == generation {
+                pictureWarning = Self.pictureAttachmentWarning(failedCount: outcome.failedCount)
             }
         }
     }

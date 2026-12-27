@@ -20,13 +20,32 @@ final class CleanupV3Download {
     /// or Low Data Mode. nil until the monitor's first report.
     private(set) var unmetered: Bool?
 
-    var isInstalled: Bool { CleanupV3Engine.shared.isInstalled }
+    /// Plain user-facing failure from the last download or compile attempt; cleared on retry or install.
+    private(set) var lastError: String?
+
+    var isInstalled: Bool { isInstalledProvider() }
 
     /// The opt-in, kept in the App Group and mirrored here so the row reads it at once.
-    private(set) var allowsCellular = CleanupTaggerSettings().allowCellularDownload
+    private(set) var allowsCellular: Bool
 
+    @ObservationIgnored private let isInstalledProvider: () -> Bool
+    @ObservationIgnored private let prepareAction: @MainActor (Bool) -> Void
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var monitor: NWPathMonitor?
+
+    init(
+        unmetered: Bool? = nil,
+        allowsCellular: Bool? = nil,
+        lastError: String? = nil,
+        isInstalledProvider: @escaping () -> Bool = { CleanupV3Engine.shared.isInstalled },
+        prepareAction: @escaping @MainActor (Bool) -> Void = { force in CleanupV3Engine.shared.prepare(force: force) }
+    ) {
+        self.unmetered = unmetered
+        self.allowsCellular = allowsCellular ?? CleanupTaggerSettings().allowCellularDownload
+        self.lastError = lastError
+        self.isInstalledProvider = isInstalledProvider
+        self.prepareAction = prepareAction
+    }
 
     /// What the model weighs, in whole megabytes: its 30,444,561 bytes read 30 MB.
     static var size: String {
@@ -55,15 +74,17 @@ final class CleanupV3Download {
         monitor.start(queue: DispatchQueue.global(qos: .utility))
         self.monitor = monitor
         if CleanupTaggerSettings().isEnabled, !isInstalled {
-            CleanupV3Engine.shared.prepare()
+            prepareAction(false)
         }
     }
 
     /// Wi-Fi arrived: a download that waited for it starts now.
     private func report(unmetered: Bool) {
+        let becameUnmetered = self.unmetered != true && unmetered
         self.unmetered = unmetered
         if unmetered, !isInstalled, CleanupTaggerSettings().isEnabled {
-            CleanupV3Engine.shared.prepare()
+            if becameUnmetered { lastError = nil }
+            prepareAction(becameUnmetered)
         }
     }
 
@@ -71,30 +92,67 @@ final class CleanupV3Download {
     func downloadOnCellular() {
         CleanupTaggerSettings().allowCellularDownload = true
         allowsCellular = true
-        CleanupV3Engine.shared.prepare()
+        lastError = nil
+        prepareAction(true)
+    }
+
+    /// Explicit retry after a download or compile failure.
+    func retry() {
+        lastError = nil
+        prepareAction(true)
+    }
+
+    func recordFailure(_ message: String) {
+        guard !isInstalled else { return }
+        lastError = message
+    }
+
+    func recordInstalled() {
+        lastError = nil
     }
 }
 
 /// Under Clean up what I say: the model, while it isn't on the iPhone. Says it waits for Wi-Fi,
-/// and offers Download on cellular, so the switch never reads On over a model that never arrives.
+/// shows a clear error with Try again if download or compile fails, and offers Download on cellular.
 struct CleanupV3ModelStatus: View {
     let download: CleanupV3Download
+    var startWatching: Bool = true
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             if !download.isInstalled, let line {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(line)
-                        .font(.subheadline)
-                        .foregroundStyle(HexTheme.textBase)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("cleanup-model-status")
-                    if download.unmetered == false, !download.allowsCellular {
-                        Button("Download on cellular") { download.downloadOnCellular() }
+                    if download.lastError != nil {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(HexTheme.danger)
+                                .padding(.top, 1)
+                            Text(line)
+                                .font(.subheadline)
+                                .foregroundStyle(HexTheme.danger)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("cleanup-model-status")
+                        }
+                        .accessibilityElement(children: .combine)
+                        Button("Try again") { download.retry() }
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(HexTheme.textBase)
                             .buttonStyle(MultilingualStatusButtonStyle())
-                            .accessibilityIdentifier("cleanup-model-download-on-cellular")
+                            .accessibilityIdentifier("cleanup-model-try-again")
+                    } else {
+                        Text(line)
+                            .font(.subheadline)
+                            .foregroundStyle(HexTheme.textBase)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("cleanup-model-status")
+                        if download.unmetered == false, !download.allowsCellular {
+                            Button("Download on cellular") { download.downloadOnCellular() }
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(HexTheme.textBase)
+                                .buttonStyle(MultilingualStatusButtonStyle())
+                                .accessibilityIdentifier("cleanup-model-download-on-cellular")
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,11 +160,15 @@ struct CleanupV3ModelStatus: View {
                 .padding(.bottom, 12)
             }
         }
-        .task { download.watch() }
+        .task {
+            if startWatching { download.watch() }
+        }
     }
 
-    /// nil until the first connection report, so the row never says Waiting before it knows.
+    /// nil until the first connection report (unless an error was recorded), so the row never says
+    /// Waiting before it knows.
     private var line: String? {
+        if let lastError = download.lastError { return lastError }
         guard let unmetered = download.unmetered else { return nil }
         if unmetered || download.allowsCellular {
             return String(localized: "Getting the cleanup model ready (\(CleanupV3Download.size))")

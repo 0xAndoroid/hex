@@ -181,13 +181,21 @@ struct TypingLogsView: View {
 /// The system share sheet for files, over whatever is showing.
 @MainActor
 enum ShareSheet {
-    /// `completion` runs once the sheet closes, shared or not.
-    static func present(_ urls: [URL], completion: ((Bool) -> Void)? = nil) {
-        guard !urls.isEmpty else { return }
+    /// Presents the system share sheet for `urls`. Returns `false` (and invokes `completion(false)`)
+    /// if no active window controller can present it; otherwise `completion` runs when the sheet closes.
+    @discardableResult
+    static func present(_ urls: [URL], completion: ((Bool) -> Void)? = nil) -> Bool {
+        guard !urls.isEmpty else {
+            completion?(false)
+            return false
+        }
         let scene = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }
-        guard var top = scene?.keyWindow?.rootViewController else { return }
+        guard var top = scene?.keyWindow?.rootViewController else {
+            completion?(false)
+            return false
+        }
         while let presented = top.presentedViewController, !presented.isBeingDismissed {
             top = presented
         }
@@ -198,6 +206,7 @@ enum ShareSheet {
         controller.popoverPresentationController?.sourceView = top.view
         controller.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: 60, width: 1, height: 1)
         top.present(controller, animated: true)
+        return true
     }
 }
 

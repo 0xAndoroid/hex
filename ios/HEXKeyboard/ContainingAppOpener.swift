@@ -10,20 +10,31 @@ import UIKit
 /// Objective-C runtime. (`openURL:` alone is a no-op since iOS 18.)
 @MainActor
 enum ContainingAppOpener {
+    private typealias OpenCompletion = @convention(block) (Bool) -> Void
     private typealias OpenFunction = @convention(c) (
-        AnyObject, Selector, NSURL, NSDictionary, AnyObject?
+        AnyObject, Selector, NSURL, NSDictionary, OpenCompletion?
     ) -> Void
 
     @discardableResult
-    static func open(_ url: URL, from responder: UIResponder) -> Bool {
+    static func open(
+        _ url: URL,
+        from responder: UIResponder,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) -> Bool {
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         guard let application = application(from: responder),
               application.responds(to: selector) else {
+            completion?(false)
             return false
         }
         let implementation = application.method(for: selector)
         let open = unsafeBitCast(implementation, to: OpenFunction.self)
-        open(application, selector, url as NSURL, NSDictionary(), nil)
+        let block: OpenCompletion? = completion.map { callback in
+            { succeeded in
+                Task { @MainActor in callback(succeeded) }
+            }
+        }
+        open(application, selector, url as NSURL, NSDictionary(), block)
         return true
     }
 

@@ -154,7 +154,14 @@ final class KeyboardViewModel: ObservableObject {
         let sentAt: TimeInterval
     }
 
+    struct LocalFailureNotice: Equatable {
+        let message: String
+        let until: TimeInterval
+    }
+
     static let commandAckTimeout: TimeInterval = 1.6
+    static let warmStartFailedMessage = String(localized: "Hex didn't respond. Try again, or open Hex to restart the session.")
+    static let openAppFailedMessage = String(localized: "Couldn't open Hex from the keyboard. Switch to the Hex app from your Home Screen.")
 
     let clock = KeyboardClockModel()
     /// The words so far while the keyboard records with live words on (`LiveDictationPreviewHost`).
@@ -196,6 +203,10 @@ final class KeyboardViewModel: ObservableObject {
 
     /// Single mutually exclusive status for the leading bar slot and full-keyboard failure strip.
     var statusSlot: StatusSlot {
+        if stagePhase != .starting, stagePhase != .recording, stagePhase != .transcribing,
+           let notice = activeLocalFailureNotice {
+            return .message(notice.message, isFailure: true)
+        }
         guard hasFullAccess else { return .noAccess }
         switch stagePhase {
         case .starting:
@@ -229,6 +240,76 @@ final class KeyboardViewModel: ObservableObject {
     @Published private(set) var dictationBlock: KeyboardDictationBlock?
     private var dictationBlockWork: Task<Void, Never>?
     static let dictationBlockDuration: Duration = .seconds(8)
+
+    /// Timed failure surfaced directly by the keyboard (warm start timeout, open-app refusal).
+    @Published private(set) var localFailureNotice: LocalFailureNotice?
+    private var localFailureNoticeWork: Task<Void, Never>?
+
+    private var activeLocalFailureNotice: LocalFailureNotice? {
+        guard let notice = localFailureNotice, notice.until > currentTimestamp else { return nil }
+        return notice
+    }
+
+    func showFailureNotice(
+        _ message: String,
+        now: TimeInterval = Date().timeIntervalSince1970,
+        duration: TimeInterval = KeyboardSnapshot.messageShownFor,
+        animated: Bool = true
+    ) {
+        localFailureNoticeWork?.cancel()
+        currentTimestamp = now
+        localFailureNotice = LocalFailureNotice(message: message, until: now + duration)
+        UIAccessibility.post(notification: .announcement, argument: message)
+        reconcileVisualState(
+            hasFullAccess: hasFullAccess,
+            snapshot: currentSnapshot,
+            isModelInstalled: isModelInstalled,
+            style: style,
+            now: now,
+            animated: animated
+        )
+        armLocalFailureNoticeTimer(now: now, duration: duration)
+    }
+
+    private func armLocalFailureNoticeTimer(now: TimeInterval, duration: TimeInterval) {
+        localFailureNoticeWork?.cancel()
+        localFailureNoticeWork = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled, let self else { return }
+            self.clearExpiredLocalFailureNotice(now: now + duration)
+        }
+    }
+
+    func handleUnavailableWarmStart(now: TimeInterval = Date().timeIntervalSince1970) {
+        if let localTap = onLocalDictateTap {
+            localTap()
+        } else {
+            showFailureNotice(Self.warmStartFailedMessage, now: now)
+        }
+    }
+
+    func reportOpenURLFailed(now: TimeInterval = Date().timeIntervalSince1970) {
+        showFailureNotice(Self.openAppFailedMessage, now: now)
+    }
+
+    private func clearLocalFailureNotice() {
+        localFailureNoticeWork?.cancel()
+        localFailureNoticeWork = nil
+        if localFailureNotice != nil { localFailureNotice = nil }
+    }
+
+    private func clearExpiredLocalFailureNotice(now: TimeInterval) {
+        guard let notice = localFailureNotice, notice.until <= now else { return }
+        clearLocalFailureNotice()
+        reconcileVisualState(
+            hasFullAccess: hasFullAccess,
+            snapshot: currentSnapshot,
+            isModelInstalled: isModelInstalled,
+            style: style,
+            now: now,
+            animated: true
+        )
+    }
 
     /// The line a dictation tap shows on this route instead of dictating (from iOS 26).
     var routeDictationBlock: KeyboardDictationBlock? {
@@ -350,6 +431,9 @@ final class KeyboardViewModel: ObservableObject {
     var onHexKeyAbandon: (() -> Void)?
     var onStopTap: (() -> Void)?
     var onCancelTap: (() -> Void)?
+    /// Fired with the expired jobID when an unacknowledged warm `.start` times out so the
+    /// controller can send `.cancel` and prevent Hex from starting a late second capture.
+    var onWarmStartExpired: ((String) -> Void)?
     var onStyleSelected: ((DictationStyle) -> Void)?
     /// A language picked in the keyboard's switch; nil is Automatic.
     var onLanguageSelected: ((String?) -> Void)?
@@ -450,6 +534,7 @@ final class KeyboardViewModel: ObservableObject {
     func setPendingCommand(_ command: PendingCommand?, now: TimeInterval, animated: Bool) {
         currentTimestamp = now
         pendingCommand = command
+        if command != nil { clearLocalFailureNotice() }
         reconcileVisualState(
             hasFullAccess: hasFullAccess,
             snapshot: currentSnapshot,
@@ -478,6 +563,15 @@ final class KeyboardViewModel: ObservableObject {
         currentSnapshot = newSnapshot
         liveLoudnessDB = newSnapshot.state == .recording ? newSnapshot.effectiveLoudnessDB : -62.0
 
+        if clearPending
+            || newSnapshot.state == .starting
+            || newSnapshot.state == .recording
+            || newSnapshot.state == .transcribing
+            || (localFailureNotice.map { $0.until <= now } ?? false) {
+            clearLocalFailureNotice()
+        }
+
+        var expiredStartJobID: String?
         if clearPending {
             pendingCommand = nil
         } else if let pending = pendingCommand {
@@ -485,9 +579,24 @@ final class KeyboardViewModel: ObservableObject {
             let acknowledged = (pending.kind == .start && (newSnapshot.state == .starting || newSnapshot.state == .recording))
                 || (pending.kind == .stop && newSnapshot.state != .starting && newSnapshot.state != .recording)
                 || (pending.kind == .cancel && newSnapshot.state != .starting && newSnapshot.state != .recording)
-            if expired || acknowledged {
+            if acknowledged {
                 pendingCommand = nil
+            } else if expired {
+                pendingCommand = nil
+                if pending.kind == .start && newSnapshot.state != .failed {
+                    expiredStartJobID = pending.jobID
+                }
             }
+        }
+
+        if let jobID = expiredStartJobID {
+            onWarmStartExpired?(jobID)
+            localFailureNotice = LocalFailureNotice(
+                message: Self.warmStartFailedMessage,
+                until: now + KeyboardSnapshot.messageShownFor
+            )
+            armLocalFailureNoticeTimer(now: now, duration: KeyboardSnapshot.messageShownFor)
+            UIAccessibility.post(notification: .announcement, argument: Self.warmStartFailedMessage)
         }
 
         let recordingElapsed: TimeInterval? = if newSnapshot.state == .recording {
@@ -540,9 +649,11 @@ final class KeyboardViewModel: ObservableObject {
         animated: Bool
     ) {
         let nextWarm = newFullAccess && snap.isAvailable(at: now)
-        let nextStage = computeStagePhase(snapshot: snap, now: now, hasFullAccess: newFullAccess)
+        let baseStage = computeStagePhase(snapshot: snap, now: now, hasFullAccess: newFullAccess)
+        let activeNotice = (localFailureNotice.flatMap { $0.until > now ? $0 : nil })
+        let nextStage: StagePhase = (baseStage == .idle && activeNotice != nil && newFullAccess) ? .failed : baseStage
         let trimmedMsg = snap.message?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nextMessage = (trimmedMsg?.isEmpty == false) ? trimmedMsg : nil
+        let nextMessage = activeNotice?.message ?? ((trimmedMsg?.isEmpty == false) ? trimmedMsg : nil)
 
         let changed = hasFullAccess != newFullAccess
             || isWarmAvailable != nextWarm

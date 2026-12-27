@@ -202,33 +202,65 @@ struct WordReplacementsPage: View {
 /// terms and Word replacements as `hex-words.hexwords` (the share sheet's Save to Files saves
 /// it), with the learned fixes in use only when the person includes them.
 struct WordsFilePage: View {
+    enum Status: Equatable {
+        case info(String)
+        case error(String)
+
+        var text: String {
+            switch self {
+            case .info(let text), .error(let text): text
+            }
+        }
+
+        var isError: Bool {
+            if case .error = self { return true }
+            return false
+        }
+    }
+
+    static let importOpenFailedMessage = String(localized: "Hex couldn't open that file. Your vocabulary wasn't changed—try again or copy the file to On My iPhone.")
+    static let shareSheetFailedMessage = String(localized: "Hex couldn't open the share sheet. Try again.")
+    static let writeFileFailedMessage = String(localized: "Hex couldn't write the file. Try again.")
+
     @State private var includesLearned = false
-    @State private var status: String?
+    @State private var importError: String?
+    @State private var exportStatus: Status?
     @State private var opens = false
     @State private var learnedInUse = false
     @State private var canUndo = false
 
+    init(initialImportError: String? = nil, initialExportStatus: Status? = nil) {
+        self._importError = State(initialValue: initialImportError)
+        self._exportStatus = State(initialValue: initialExportStatus)
+    }
+
     var body: some View {
-        SettingsCard {
-            Button {
-                opens = true
-            } label: {
-                HStack(spacing: 12) {
-                    SettingsRowLabel(
-                        title: String(localized: "Open a words file…"),
-                        detail: String(localized: "Check what a .hexwords file adds before anything changes")
-                    )
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(HexTheme.textMuted)
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsCard {
+                Button {
+                    importError = nil
+                    opens = true
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsRowLabel(
+                            title: String(localized: "Open a words file…"),
+                            detail: String(localized: "Check what a .hexwords file adds before anything changes")
+                        )
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(HexTheme.textMuted)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 50)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .frame(minHeight: 50)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            if let importError {
+                errorFooter(importError, identifier: "words-file-import-error")
+            }
         }
 
         VStack(alignment: .leading, spacing: 8) {
@@ -250,11 +282,16 @@ struct WordsFilePage: View {
                 }
                 .buttonStyle(.plain)
             }
-            Text(status ?? String(localized: "Exports your Custom vocabulary terms and Word replacements as hex-words.hexwords, which Hex on a Mac, a PC, an iPhone or an Android phone can open."))
-                .font(.subheadline)
-                .foregroundStyle(HexTheme.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
+            if let exportStatus, exportStatus.isError {
+                errorFooter(exportStatus.text, identifier: "words-file-export-error")
+            } else {
+                Text(exportStatus?.text ?? String(localized: "Exports your Custom vocabulary terms and Word replacements as hex-words.hexwords, which Hex on a Mac, a PC, an iPhone or an Android phone can open."))
+                    .font(.subheadline)
+                    .foregroundStyle(HexTheme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("words-file-status")
+            }
         }
 
         if canUndo {
@@ -265,8 +302,24 @@ struct WordsFilePage: View {
             .onAppear(perform: reload)
             .onReceive(NotificationCenter.default.publisher(for: .hexWordsListsDidChange)) { _ in reload() }
             .fileImporter(isPresented: $opens, allowedContentTypes: [.data]) { result in
-                if case .success(let url) = result { HexInbox.open(url) }
+                importError = Self.handleImportResult(result)
             }
+    }
+
+    private func errorFooter(_ message: String, identifier: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundStyle(HexTheme.danger)
+                .padding(.top, 1)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(HexTheme.danger)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
     }
 
     private func reload() {
@@ -276,14 +329,59 @@ struct WordsFilePage: View {
 
     private func share() {
         let written = Self.write(includeLearned: includesLearned && learnedInUse)
-        guard let url = try? HexWordsWriter.temporaryFile(written.data) else {
-            status = String(localized: "Hex couldn’t write the file.")
+        Self.exportWords(written: written) { next in
+            exportStatus = next
+        }
+    }
+
+    static func handleImportResult(
+        _ result: Result<URL, Error>,
+        open: (URL) -> Void = { HexInbox.open($0) }
+    ) -> String? {
+        switch result {
+        case .success(let url):
+            open(url)
+            return nil
+        case .failure(let error):
+            let ns = error as NSError
+            if ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError {
+                return nil
+            }
+            return importOpenFailedMessage
+        }
+    }
+
+    static func exportWords(
+        written: HexWordsWriter.Output,
+        writeTemporaryFile: (Data) throws -> URL = { try HexWordsWriter.temporaryFile($0) },
+        presentShare: ([URL], @escaping (Bool) -> Void) -> Bool = { ShareSheet.present($0, completion: $1) },
+        cleanup: @escaping (URL) -> Void = { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) },
+        updateStatus: @escaping (Status?) -> Void
+    ) {
+        let url: URL
+        do {
+            url = try writeTemporaryFile(written.data)
+        } catch {
+            updateStatus(.error(writeFileFailedMessage))
             return
         }
-        ShareSheet.present([url]) { _ in
-            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        updateStatus(nil)
+        var cleaned = false
+        let cleanOnce: () -> Void = {
+            guard !cleaned else { return }
+            cleaned = true
+            cleanup(url)
         }
-        status = Self.exported(written)
+        let presented = presentShare([url]) { completed in
+            cleanOnce()
+            if completed {
+                updateStatus(.info(Self.exported(written)))
+            }
+        }
+        if !presented {
+            cleanOnce()
+            updateStatus(.error(shareSheetFailedMessage))
+        }
     }
 
     static func write(includeLearned: Bool) -> HexWordsWriter.Output {

@@ -9,9 +9,18 @@ import UIKit
 @MainActor
 final class LiveActivityCoordinator {
     private var currentActivityID: String?
+    private(set) var lastFailureSubtitle: String?
     /// Holds the app awake from transcribing until the activity ends: the microphone, which
     /// kept it running in the background, is already released.
     private var transcribingAssertion: BackgroundAssertion?
+
+    nonisolated static func failedContentState(message: String, at date: Date = Date()) -> HexDictationActivityAttributes.ContentState {
+        HexDictationActivityAttributes.ContentState(
+            stage: .failed,
+            startedAt: date,
+            subtitle: message
+        )
+    }
 
     func startRecording(startedAt: Date) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
@@ -54,6 +63,7 @@ final class LiveActivityCoordinator {
 
     /// Shows Copied for 2 s, then the activity goes; any other Hex activity ends now.
     func finishCopied() {
+        lastFailureSubtitle = nil
         guard let id = currentActivityID else {
             endImmediately()
             return
@@ -72,6 +82,27 @@ final class LiveActivityCoordinator {
                 state: state,
                 staleDate: Date().addingTimeInterval(4),
                 dismissAfterSeconds: 2
+            )
+        }
+    }
+
+    /// Shows a brief failure state for 4 s so the user sees why dictation stopped, then dismisses.
+    func finishFailed(message: String) {
+        lastFailureSubtitle = message
+        guard let id = currentActivityID else {
+            endImmediately()
+            return
+        }
+        currentActivityID = nil
+        let others = Self.activityIDs().filter { $0 != id }
+        let state = Self.failedContentState(message: message)
+        runEnding {
+            await Self.endActivities(ids: others)
+            await Self.endActivity(
+                id: id,
+                state: state,
+                staleDate: Date().addingTimeInterval(6),
+                dismissAfterSeconds: 4
             )
         }
     }

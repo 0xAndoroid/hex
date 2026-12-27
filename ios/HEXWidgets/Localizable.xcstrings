@@ -103,6 +103,56 @@
           }
         }
       }
+    },
+    "Couldn't dictate" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法听写"
+          }
+        }
+      }
+    },
+    "Couldn't dictate: Hex isn't ready right now. Nothing new was copied; open Hex and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法听写：Hex 目前尚未就绪。没有拷贝新内容，请打开 Hex 后再试一次。"
+          }
+        }
+      }
+    },
+    "Speech recognition isn't ready yet." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别尚未就绪。"
+          }
+        }
+      }
+    },
+    "Dictation couldn't finish." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听写未能完成。"
+          }
+        }
+      }
+    },
+    "Couldn't dictate: %@ Nothing new was copied; open Hex or try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法听写：%@ 没有拷贝新内容，请打开 Hex 或再试一次。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

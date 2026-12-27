@@ -757,6 +757,12 @@ final class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             if self.localDictation.isActive { self.localDictation.cancel() } else { self.cancelWarmDictation() }
         }
+        viewModel.onWarmStartExpired = { [weak self] jobID in
+            guard let self else { return }
+            self.warmStartTimeline = nil
+            self.localDictation.endWarmDucking()
+            self.bridge.send(.cancel, jobID: jobID, style: self.viewModel.style, sentAt: Date().timeIntervalSince1970)
+        }
         syncLocalDictationAvailability(access: dictationAccess(now: Date().timeIntervalSince1970))
         viewModel.onStyleSelected = { [weak self] style in
             guard let self else { return }
@@ -846,7 +852,10 @@ final class KeyboardViewController: UIInputViewController {
             if openedColdStart, case .opensHex(let reason?) = self.viewModel.route {
                 KeyboardSelfDictation().recordHandedToHex(reason)
             }
-            ContainingAppOpener.open(url, from: self)
+            ContainingAppOpener.open(url, from: self) { [weak self] opened in
+                guard let self, !opened else { return }
+                self.viewModel.reportOpenURLFailed()
+            }
             if openedColdStart {
                 self.coldStartJobID = UUID().uuidString
                 self.refreshColdStartURL(now: Date().timeIntervalSince1970, force: true)
@@ -1439,7 +1448,11 @@ final class KeyboardViewController: UIInputViewController {
 
     private func startWarmDictation() {
         let now = Date().timeIntervalSince1970
-        guard viewModel.hasFullAccess, viewModel.currentSnapshot.isAvailable(at: now) else { return }
+        guard viewModel.hasFullAccess else { return }
+        guard viewModel.currentSnapshot.isAvailable(at: now) else {
+            viewModel.handleUnavailableWarmStart(now: now)
+            return
+        }
         // A warm session that came up since touch-down records instead.
         localDictation.discard(reason: "warm session")
         let jobID = UUID().uuidString

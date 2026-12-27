@@ -1002,10 +1002,12 @@ final class KeyboardLocalDictation {
                 stopAndListenWhileIdleIfOwned()
                 fail(UserFacingError.Context.microphone.fallback, detail: "capture timed out before first audio")
             }
-        case .transcribing(_, let startedAt, let task) where KeyboardJobWatchdog.isStalled(.transcribing, lastProgress: startedAt, now: now):
-            KeyboardProbeLog.shared.write("transcription stuck for \(Int(now - startedAt)) s: giving up")
-            task?.cancel()
-            setSession(.idle)
+        case .transcribing(_, let startedAt, let task):
+            if let failure = KeyboardLocalCapturePhase.stalledTranscriptionFailure(startedAt: startedAt, now: now) {
+                KeyboardProbeLog.shared.write("transcription stuck for \(Int(now - startedAt)) s: giving up")
+                task?.cancel()
+                fail(failure.message, detail: "transcription watchdog", until: failure.until)
+            }
         case .idle:
             recoverLeftRecording(now: now)
         default:
@@ -1025,28 +1027,41 @@ final class KeyboardLocalDictation {
         Self.transcribingJobs.insert(record.jobID)
         let preferences = DictationPipeline.Preferences.current(style: KeyboardBridge().style, corrections: corrections())
         KeyboardProbeLog.shared.write("transcribing a recording an earlier keyboard left: \(String(format: "%.1f", record.seconds)) s")
-        Task {
-            defer {
-                Self.transcribingJobs.remove(record.jobID)
-                KeyboardInterruptedRecording.clear(jobID: record.jobID)
-            }
-            do {
-                let (heard, language, _) = try await KeyboardTranscription.transcribe(
-                    record.url, hints: preferences.recognitionHints, audioSeconds: record.seconds
-                )
-                let steps = await DictationPipeline(preferences: preferences, language: language.identifier)
-                    .run(heard, translationSource: language.locale.language)
-                guard !steps.formatted.isEmpty else { return }
-                Self.hold(
-                    resultID: UUID().uuidString,
-                    text: steps.formatted,
-                    heard: steps.translated == nil ? steps.heard : nil,
-                    document: record.document,
-                    stoppedAfter: record.cutShort ? record.seconds : nil
-                )
-            } catch {
-                KeyboardProbeLog.shared.write("a left recording didn't transcribe: \(Self.describe(error))")
-            }
+        Task { [weak self] in
+            defer { Self.transcribingJobs.remove(record.jobID) }
+            _ = await KeyboardInterruptedRecording.recover(
+                record: record,
+                now: now,
+                transcribe: { record in
+                    let (heard, language, _) = try await KeyboardTranscription.transcribe(
+                        record.url, hints: preferences.recognitionHints, audioSeconds: record.seconds
+                    )
+                    let steps = await DictationPipeline(preferences: preferences, language: language.identifier)
+                        .run(heard, translationSource: language.locale.language)
+                    return KeyboardInterruptedRecording.RecoveredText(
+                        formatted: steps.formatted,
+                        heard: steps.translated == nil ? steps.heard : nil
+                    )
+                },
+                onHold: { record, text in
+                    Self.hold(
+                        resultID: UUID().uuidString,
+                        text: text.formatted,
+                        heard: text.heard,
+                        document: record.document,
+                        stoppedAfter: record.cutShort ? record.seconds : nil
+                    )
+                },
+                onFailed: { message, error in
+                    KeyboardProbeLog.shared.write("a left recording didn't transcribe: \(Self.describe(error))")
+                    guard let self, !self.isActive else { return }
+                    self.fail(
+                        message,
+                        detail: "left recording transcription: \(Self.describe(error))",
+                        duration: KeyboardSnapshot.messageShownFor
+                    )
+                }
+            )
         }
     }
 
@@ -1267,7 +1282,7 @@ final class KeyboardLocalDictation {
     }
 
     /// `message` is what the keyboard shows; `detail`, for the log only, may carry codes.
-    private func fail(_ message: String, detail: String? = nil, duration: TimeInterval = 6) {
+    private func fail(_ message: String, detail: String? = nil, duration: TimeInterval = 6, until: TimeInterval? = nil) {
         stopAndListenWhileIdleIfOwned()
         if case .armed(let armed) = session {
             if case .capturing(var state) = armed {
@@ -1285,7 +1300,7 @@ final class KeyboardLocalDictation {
         endCaptureOwnership()
         releaseAudioSession()
         KeyboardProbeLog.shared.write("FAILED: \(detail ?? message) \(KeyboardProbeLog.memory())")
-        setSession(.failed(message: message, until: Date().timeIntervalSince1970 + duration))
+        setSession(.failed(message: message, until: until ?? (Date().timeIntervalSince1970 + duration)))
     }
 
     /// Nothing to insert and nothing wrong: back to idle without a message.

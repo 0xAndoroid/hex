@@ -119,6 +119,19 @@ nonisolated enum KeyboardLocalCapturePhase: Equatable, Sendable {
     case finished(jobID: String, result: KeyboardResult)
     case failed(message: String, until: TimeInterval)
 
+    static let transcriptionTimedOutMessage = String(localized: "Transcription timed out. Your last recording wasn't inserted—try dictating again.")
+
+    static func stalledTranscriptionFailure(
+        startedAt: TimeInterval,
+        now: TimeInterval,
+        duration: TimeInterval = KeyboardSnapshot.messageShownFor
+    ) -> (message: String, until: TimeInterval)? {
+        guard KeyboardJobWatchdog.isStalled(.transcribing, lastProgress: startedAt, now: now) else {
+            return nil
+        }
+        return (transcriptionTimedOutMessage, now + duration)
+    }
+
     var isActive: Bool {
         switch self {
         case .armed, .starting, .recording, .transcribing: true

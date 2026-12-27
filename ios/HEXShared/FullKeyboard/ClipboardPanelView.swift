@@ -1,3 +1,4 @@
+import Combine
 import UIKit
 
 /// In-keyboard Clipboard & dictation history panel (Settings › Labs › Keyboard › Clipboard history).
@@ -47,6 +48,8 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
     private var hasFullAccess = true
     private var pasteAccessNeedsAllow = false
     private var isReadingClipboard = false
+    private var storageErrorMessage: String?
+    private var storageErrorCancellable: AnyCancellable?
     private weak var store: ClipboardHistoryStore?
 
     private let backButton = UIButton(type: .custom)
@@ -57,6 +60,10 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
     private let refreshSpinner = UIActivityIndicatorView(style: .medium)
     private let clearButton = UIButton(type: .custom)
     private let topSeparator = UIView()
+
+    private let storageErrorView = UIView()
+    private let storageErrorIcon = UIImageView()
+    private let storageErrorLabel = UILabel()
 
     private let tipView = UIView()
     private let tipLabel = UILabel()
@@ -75,6 +82,7 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         isOpaque = false
 
         configureTopBar()
+        configureStorageErrorBanner()
         configureTipBanner()
         configureTableView()
         configureEmptyState()
@@ -137,6 +145,27 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
 
         topSeparator.isUserInteractionEnabled = false
         addSubview(topSeparator)
+    }
+
+    private func configureStorageErrorBanner() {
+        storageErrorView.layer.cornerRadius = 10
+        storageErrorView.layer.cornerCurve = .continuous
+        storageErrorView.isHidden = true
+        storageErrorView.isAccessibilityElement = true
+        storageErrorView.accessibilityIdentifier = "clipboard-panel-storage-error"
+        addSubview(storageErrorView)
+
+        storageErrorIcon.image = UIImage(
+            systemName: "exclamationmark.triangle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        )
+        storageErrorIcon.contentMode = .scaleAspectFit
+        storageErrorView.addSubview(storageErrorIcon)
+
+        storageErrorLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        storageErrorLabel.numberOfLines = 2
+        storageErrorLabel.lineBreakMode = .byTruncatingTail
+        storageErrorView.addSubview(storageErrorLabel)
     }
 
     private func configureTipBanner() {
@@ -203,10 +232,23 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         pasteAccessNeedsAllow: Bool,
         isReading: Bool = false
     ) {
-        self.store = store
+        if self.store !== store {
+            self.store = store
+            storageErrorCancellable = store.$storageError
+                .receive(on: RunLoop.main)
+                .sink { [weak self] error in
+                    guard let self else { return }
+                    let message = error?.userMessage
+                    guard self.storageErrorMessage != message else { return }
+                    self.storageErrorMessage = message
+                    self.updateStorageErrorContent()
+                    self.setNeedsLayout()
+                }
+        }
         self.hasFullAccess = hasFullAccess
         self.pasteAccessNeedsAllow = pasteAccessNeedsAllow
         isReadingClipboard = isReading
+        storageErrorMessage = store.storageErrorMessage
 
         let now = nowProvider()
         sections = store.sections(for: activeFilter, now: now)
@@ -221,6 +263,7 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         updateRefreshIndicator()
         updateClearButtonAppearance()
         updateFilterButtonsAppearance()
+        updateStorageErrorContent()
         updateTipContent()
         updateEmptyState()
         tableView.reloadData()
@@ -272,6 +315,8 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
     func tearDown() {
         clearConfirmWork?.cancel()
         clearConfirmWork = nil
+        storageErrorCancellable?.cancel()
+        storageErrorCancellable = nil
     }
 
     // MARK: - Styling
@@ -281,6 +326,12 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         refreshButton.tintColor = palette.textMuted
         refreshSpinner.color = palette.textMuted
         topSeparator.backgroundColor = palette.separator
+        storageErrorView.backgroundColor = UIColor.systemRed.withAlphaComponent(palette.isDark ? 0.18 : 0.11)
+        let errorInk = palette.isDark
+            ? UIColor(red: 1.0, green: 0.62, blue: 0.58, alpha: 1.0)
+            : UIColor(red: 0.60, green: 0.07, blue: 0.06, alpha: 1.0)
+        storageErrorIcon.tintColor = errorInk
+        storageErrorLabel.textColor = errorInk
         tipView.backgroundColor = palette.functionFill
         tipLabel.textColor = palette.textMuted
         emptyTitleLabel.textColor = palette.textMuted
@@ -347,6 +398,16 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         } else {
             refreshSpinner.stopAnimating()
         }
+    }
+
+    private var showsStorageError: Bool {
+        storageErrorMessage != nil
+    }
+
+    private func updateStorageErrorContent() {
+        storageErrorView.isHidden = !showsStorageError
+        storageErrorLabel.text = storageErrorMessage
+        storageErrorView.accessibilityLabel = storageErrorMessage
     }
 
     private var showsTip: Bool {
@@ -467,6 +528,19 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         topSeparator.frame = CGRect(x: col.minX + side, y: barRect.maxY - hairline, width: col.width - 2 * side, height: hairline)
 
         var listTop = barRect.maxY
+        if showsStorageError {
+            let inset = cardSideInset
+            let bannerW = max(0, col.width - 2 * inset)
+            let iconSize: CGFloat = 14
+            let labelX: CGFloat = 10 + iconSize + 7
+            let labelW = max(60, bannerW - labelX - 10)
+            let labelH = ceil(storageErrorLabel.sizeThatFits(CGSize(width: labelW, height: 40)).height)
+            let bannerH = max(32, labelH + 12)
+            storageErrorView.frame = CGRect(x: col.minX + inset, y: listTop + 6, width: bannerW, height: bannerH)
+            storageErrorIcon.frame = CGRect(x: 10, y: (bannerH - iconSize) / 2, width: iconSize, height: iconSize)
+            storageErrorLabel.frame = CGRect(x: labelX, y: (bannerH - labelH) / 2, width: labelW, height: labelH)
+            listTop = storageErrorView.frame.maxY + 2
+        }
         if showsTip {
             let inset = cardSideInset
             let tipW = max(0, col.width - 2 * inset)

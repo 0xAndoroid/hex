@@ -293,16 +293,32 @@ nonisolated enum CleanupV3ModelStore {
         try await writer.run(request, session: session)
     }
 
+    static let downloadFailedMessage = String(localized: "Couldn't download the cleanup model. Dictation still works without it—check your connection and tap Try again.")
+    static let lowStorageFailedMessage = String(localized: "Couldn't download the cleanup model—your iPhone may be low on storage. Dictation still works without it; free up space and tap Try again.")
+
+    static func userFacingMessage(for error: Error) -> String {
+        let ns = error as NSError
+        if (ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteOutOfSpaceError)
+            || (ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOSPC)) {
+            return lowStorageFailedMessage
+        }
+        return downloadFailedMessage
+    }
+
     static func startInstall(
         artifact: Artifact = taggerV3MacOS,
         modelsDir: URL = modelsDirectory,
         mayDownload: @escaping @Sendable () async -> Bool = defaultMayDownload,
-        onInstalled: @escaping @Sendable () -> Void
+        force: Bool = false,
+        allowInTests: Bool = false,
+        fetch: (@Sendable (URL) async throws -> Void)? = nil,
+        onInstalled: @escaping @Sendable () -> Void,
+        onFailed: (@Sendable (String) -> Void)? = nil
     ) {
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+        guard allowInTests || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
             return
         }
-        guard installCoordinator.beginAttempt() else { return }
+        guard installCoordinator.beginAttempt(force: force) else { return }
         Task.detached(priority: .utility) {
             guard await mayDownload() else {
                 installCoordinator.finishAttempt(succeeded: true)
@@ -313,13 +329,18 @@ nonisolated enum CleanupV3ModelStore {
                     artifact: artifact,
                     modelsDir: modelsDir
                 ) { partial in
-                    try await fetchArchive(artifact: artifact, to: partial)
+                    if let fetch {
+                        try await fetch(partial)
+                    } else {
+                        try await fetchArchive(artifact: artifact, to: partial)
+                    }
                 }
                 _ = try resolveCompiledModelURL(in: folder)
                 installCoordinator.finishAttempt(succeeded: true)
                 onInstalled()
             } catch {
                 installCoordinator.finishAttempt(succeeded: false)
+                onFailed?(userFacingMessage(for: error))
             }
         }
     }
@@ -433,10 +454,10 @@ private nonisolated final class InstallCoordinator: @unchecked Sendable {
     private var installing = false
     private var lastFailure: ContinuousClock.Instant?
 
-    func beginAttempt() -> Bool {
+    func beginAttempt(force: Bool = false) -> Bool {
         lock.withLock {
             guard !installing else { return false }
-            if let lastFailure, ContinuousClock.now - lastFailure < Self.retryCooldown {
+            if !force, let lastFailure, ContinuousClock.now - lastFailure < Self.retryCooldown {
                 return false
             }
             installing = true

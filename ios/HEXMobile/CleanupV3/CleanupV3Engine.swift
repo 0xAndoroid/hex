@@ -152,16 +152,27 @@ nonisolated final class CleanupV3Engine: CleanupV3Cleaning, @unchecked Sendable 
     }
 
     func prepare() {
+        prepare(force: false)
+    }
+
+    func prepare(force: Bool) {
         guard injectedScorer == nil else { return }
         if CleanupV3ModelStore.isInstalled(in: directory, requirePin: usesDefaultDirectory) {
             warmInstalled()
+            Task { @MainActor in CleanupV3Download.shared.recordInstalled() }
         } else if usesDefaultDirectory {
             CleanupV3ModelStore.startInstall(
                 modelsDir: modelsDirectory,
-                mayDownload: mayDownload
-            ) { [weak self] in
-                self?.warmInstalled()
-            }
+                mayDownload: mayDownload,
+                force: force,
+                onInstalled: { [weak self] in
+                    self?.warmInstalled()
+                    Task { @MainActor in CleanupV3Download.shared.recordInstalled() }
+                },
+                onFailed: { message in
+                    Task { @MainActor in CleanupV3Download.shared.recordFailure(message) }
+                }
+            )
         }
     }
 

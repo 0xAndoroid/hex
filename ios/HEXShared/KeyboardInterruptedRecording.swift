@@ -20,6 +20,7 @@ nonisolated struct KeyboardInterruptedRecording: Codable, Equatable, Sendable {
     /// How long a later keyboard still transcribes a recording an earlier one left; after
     /// that it is deleted unheard.
     static let keptFor: TimeInterval = 24 * 60 * 60
+    static let recoveryFailedMessage = String(localized: "Couldn't finish transcribing your interrupted dictation. Try dictating again.")
     private static let key = "keyboard.interruptedRecording"
 
     var url: URL {
@@ -47,6 +48,52 @@ nonisolated struct KeyboardInterruptedRecording: Codable, Equatable, Sendable {
         guard let record = load(defaults: defaults), record.jobID == jobID else { return }
         try? FileManager.default.removeItem(at: record.url)
         defaults?.removeObject(forKey: key)
+    }
+
+    struct RecoveredText: Equatable, Sendable {
+        let formatted: String
+        let heard: String?
+    }
+
+    enum RecoveryOutcome: Equatable, Sendable {
+        case none
+        case expiredOrMissing
+        case recovered(String)
+        case empty
+        case failed(String)
+    }
+
+    /// Transcribes a saved interrupted recording and cleans up its file afterwards. On failure,
+    /// invokes `onFailed` with a user-facing notice before clearing the saved recording.
+    @MainActor
+    @discardableResult
+    static func recover(
+        record: Self,
+        now: TimeInterval,
+        defaults: UserDefaults? = KeyboardBridge.sharedDefaults,
+        fileManager: FileManager = .default,
+        transcribe: @MainActor (Self) async throws -> RecoveredText?,
+        onHold: @MainActor (Self, RecoveredText) -> Void,
+        onFailed: @MainActor (String, Error) -> Void
+    ) async -> RecoveryOutcome {
+        guard !record.isExpired(at: now), fileManager.fileExists(atPath: record.url.path) else {
+            clear(jobID: record.jobID, defaults: defaults)
+            return .expiredOrMissing
+        }
+        defer { clear(jobID: record.jobID, defaults: defaults) }
+        do {
+            guard let text = try await transcribe(record), !text.formatted.isEmpty else {
+                return .empty
+            }
+            onHold(record, text)
+            return .recovered(text.formatted)
+        } catch {
+            if EmptyCapture.endsQuietly(error) {
+                return .empty
+            }
+            onFailed(recoveryFailedMessage, error)
+            return .failed(recoveryFailedMessage)
+        }
     }
 
     /// What the keyboard says for a few seconds beside a dictation it offers that the keyboard

@@ -318,6 +318,7 @@ nonisolated struct KeyboardSnapshot: Codable, Equatable, Sendable {
     /// (`DictationController`'s keyboard loop). One whose heartbeat is older than this has no
     /// one working on it: Hex ended, crashed or was suspended mid-job.
     static let orphanedJobTimeout: TimeInterval = 6
+    static let orphanedJobMessage = String(localized: "Hex stopped in the background. Your last dictation wasn't saved—tap Dictate to try again.")
     /// How long a finished dictation the keyboard didn't insert by itself stays on offer as
     /// Paste dictation. Inserting it, or a newer one, ends the offer.
     static let resultOfferWindow: TimeInterval = 10 * 60
@@ -329,22 +330,30 @@ nonisolated struct KeyboardSnapshot: Codable, Equatable, Sendable {
         return heartbeat <= 0 || now - heartbeat > Self.orphanedJobTimeout
     }
 
-    /// The snapshot as the keyboard acts on it: an orphaned job reads as offline, so it can't
-    /// hold the keyboard in recording or transcribing. A result it carries still arrives.
+    /// The snapshot as the keyboard acts on it: an orphaned recording or transcription becomes
+    /// a timed failure anchored to `heartbeat + orphanedJobTimeout` (so `hasStaleMessage` still
+    /// expires it), while never holding the keyboard in recording or transcribing. A result it
+    /// carries still arrives.
     func droppingOrphanedJob(at now: TimeInterval) -> KeyboardSnapshot {
         guard isOrphanedJob(at: now) else { return self }
+        let lostActiveJob = (state == .recording || state == .transcribing) && !hasDeliverableResult(at: now)
+        let failedAt: TimeInterval? = if lostActiveJob, heartbeat > 0 {
+            heartbeat + Self.orphanedJobTimeout
+        } else {
+            nil
+        }
         return KeyboardSnapshot(
-            state: .offline,
+            state: failedAt != nil ? .failed : .offline,
             heartbeat: heartbeat,
             expiresAt: expiresAt,
             resultID: resultID,
             resultExpiresAt: resultExpiresAt,
             transcript: transcript,
-            message: message,
+            message: failedAt != nil ? Self.orphanedJobMessage : message,
             heard: heard,
             stages: stages,
             translationFailure: translationFailure,
-            messageAt: messageAt
+            messageAt: failedAt ?? messageAt
         )
     }
 

@@ -12,14 +12,57 @@ import SwiftUI
 /// Apple for the pair's packs at once, with its own download sheet; opening the page only
 /// shows where the pair stands, with the download button.
 struct TranslateDictationRow: View {
-    @State private var enabled = DictationTranslationSettings().isEnabled
-    @State private var target = DictationTranslationSettings().targetLanguage
-    @State private var lastFailure = DictationTranslationSettings().lastFailure
+    @State private var enabled: Bool
+    @State private var target: String
+    @State private var lastFailure: TranslationFailure?
     @State private var languages: [Locale.Language] = []
     /// Apple's answer for `checked`, the pair it was asked about.
     @State private var status: LanguageAvailability.Status?
     @State private var checked: Pair?
     @State private var download: TranslationSession.Configuration?
+    @State private var downloadError: String?
+    private let previewSpoken: String?
+
+    init(
+        previewSpoken: String? = nil,
+        previewTarget: String? = nil,
+        previewStatus: LanguageAvailability.Status? = nil,
+        previewDownloadError: String? = nil
+    ) {
+        let settings = DictationTranslationSettings()
+        self.previewSpoken = previewSpoken
+        let initialEnabled = previewSpoken != nil ? true : settings.isEnabled
+        let initialTarget = previewTarget ?? settings.targetLanguage
+        self._enabled = State(initialValue: initialEnabled)
+        self._target = State(initialValue: initialTarget)
+        self._lastFailure = State(initialValue: previewSpoken != nil ? nil : settings.lastFailure)
+        self._status = State(initialValue: previewStatus)
+        if let previewSpoken {
+            self._checked = State(initialValue: Pair(
+                source: Locale(identifier: previewSpoken).language,
+                target: Locale.Language(identifier: initialTarget)
+            ))
+        } else {
+            self._checked = State(initialValue: nil)
+        }
+        self._downloadError = State(initialValue: previewDownloadError)
+    }
+
+    static let downloadFailedMessage = String(localized: "Couldn't download the translation languages. Check your connection and free space, then try again.")
+
+    /// Runs `prepareTranslation` and maps non-cancellation errors to a plain user-facing message.
+    static func prepare(_ action: () async throws -> Void) async -> String? {
+        do {
+            try await action()
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError {
+            return nil
+        } catch {
+            return downloadFailedMessage
+        }
+    }
 
     private struct Pair: Equatable {
         let source: Locale.Language
@@ -28,7 +71,8 @@ struct TranslateDictationRow: View {
 
     /// What the keyboard dictates in (BCP 47), or nil until Hex knows.
     private var spoken: String? {
-        DictationTranslationSettings().keyboardSpokenLanguage(
+        if let previewSpoken { return previewSpoken }
+        return DictationTranslationSettings().keyboardSpokenLanguage(
             languages: LanguageSettings(),
             iPhoneLanguages: DictationTranslationSettings.iPhoneLanguages
         )
@@ -94,8 +138,9 @@ struct TranslateDictationRow: View {
             }
         }
         .translationTask(download) { session in
-            try? await session.prepareTranslation()
+            let error = await Self.prepare { try await session.prepareTranslation() }
             await check()
+            downloadError = status == .installed ? nil : error
         }
         .onAppear(perform: reload)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
@@ -133,6 +178,7 @@ struct TranslateDictationRow: View {
                     // app was removed.
                     note("Couldn't translate the last dictation. If it keeps happening, reinstall Apple's Translate app.")
                     downloadButton(for: pair, again: true)
+                    downloadErrorNote
                 case .installed:
                     note("\(name(of: pair.source)) to \(name(of: pair.target)) is ready. Works offline.")
                 case .supported:
@@ -140,6 +186,7 @@ struct TranslateDictationRow: View {
                         note(verbatim: TranslationFailure.note)
                     }
                     downloadButton(for: pair, again: false)
+                    downloadErrorNote
                 case .unsupported:
                     note("Apple can't translate \(name(of: pair.source)) to \(name(of: pair.target)) on this iPhone. Pick another language.")
                 default:
@@ -165,9 +212,27 @@ struct TranslateDictationRow: View {
             .foregroundStyle(HexTheme.textMuted)
     }
 
+    @ViewBuilder private var downloadErrorNote: some View {
+        if let downloadError {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(HexTheme.danger)
+                    .padding(.top, 1)
+                Text(downloadError)
+                    .font(.footnote)
+                    .foregroundStyle(HexTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("translation-download-error")
+        }
+    }
+
     /// The switch, turned by the person: on, it asks Apple for the pair's packs.
     private func turn(_ on: Bool) {
         enabled = on
+        downloadError = nil
         let settings = DictationTranslationSettings()
         if settings.isEnabled != on { settings.isEnabled = on }
         if on { Task { await check(personActed: true) } }
@@ -176,12 +241,14 @@ struct TranslateDictationRow: View {
     /// A target picked by the person: it asks Apple for the new pair's packs.
     private func pick(_ language: String) {
         target = language
+        downloadError = nil
         DictationTranslationSettings().targetLanguage = language
         Task { await check(personActed: true) }
     }
 
     /// The keyboard's Translate to <language> switch and its targets change these too.
     private func reload() {
+        guard previewSpoken == nil else { return }
         let settings = DictationTranslationSettings()
         enabled = settings.isEnabled
         target = settings.targetLanguage
@@ -191,6 +258,7 @@ struct TranslateDictationRow: View {
     /// Asks Apple to download the pair. Asking again for the same pair invalidates the last
     /// request, or `translationTask` would not run it again after a cancelled download.
     private func requestDownload(_ pair: Pair) {
+        downloadError = nil
         let configuration = TranslationSession.Configuration(source: pair.source, target: pair.target)
         if download == configuration {
             download?.invalidate()
@@ -211,6 +279,7 @@ struct TranslateDictationRow: View {
     /// Asks Apple where the pair stands; after the person turned translation on or picked a
     /// target, a pair whose packs aren't here gets Apple's download sheet too.
     private func check(personActed: Bool = false) async {
+        guard previewSpoken == nil else { return }
         guard enabled, let pair else {
             status = nil
             checked = nil
@@ -221,6 +290,9 @@ struct TranslateDictationRow: View {
         guard pair == self.pair else { return }
         status = current
         checked = pair
+        if current == .installed {
+            downloadError = nil
+        }
         // Downloaded now: the note about a missing pack is out of date.
         if current == .installed, lastFailure?.reason == .notDownloaded {
             DictationTranslationSettings().lastFailure = nil

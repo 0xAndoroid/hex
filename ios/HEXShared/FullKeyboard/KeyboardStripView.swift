@@ -143,10 +143,12 @@ final class KeyboardStripView: UIView {
         contentMode = .redraw
         addSubview(words)
 
-        statusLabel.font = .systemFont(ofSize: 13.5)
+        statusLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
         statusLabel.textAlignment = .center
+        statusLabel.numberOfLines = 2
+        statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.adjustsFontSizeToFitWidth = true
-        statusLabel.minimumScaleFactor = 0.8
+        statusLabel.minimumScaleFactor = 0.82
         statusLabel.isHidden = true
         words.addSubview(statusLabel)
         for (index, divider) in dividers.enumerated() {
@@ -487,7 +489,9 @@ final class KeyboardStripView: UIView {
     }
 
     private func applyPalette() {
-        statusLabel.textColor = palette.textMuted
+        statusLabel.textColor = palette.isDark
+            ? UIColor(red: 1.0, green: 0.56, blue: 0.52, alpha: 1.0)
+            : UIColor(red: 0.60, green: 0.07, blue: 0.06, alpha: 1.0)
         var paste = pasteControl.configuration
         paste?.baseForegroundColor = palette.stripText
         pasteControl.configuration = paste
@@ -526,7 +530,9 @@ final class KeyboardStripView: UIView {
             tools.pillHeight = chipHeight ?? bounds.height - 2 * pillInset
         }
         let range = wordsRange
-        place(statusLabel, CGRect(x: range.lowerBound + 16, y: max(0, midY - 12), width: max(0, range.upperBound - range.lowerBound - 32), height: 24))
+        let statusH = min(34, max(24, bounds.height - 4))
+        let statusY = max(2, min(bounds.height - statusH - 2, midY - statusH / 2))
+        place(statusLabel, CGRect(x: range.lowerBound + 10, y: statusY, width: max(0, range.upperBound - range.lowerBound - 20), height: statusH))
         let chipH = min(34, max(18, min(bounds.height - 2 * pillInset, chipHeight ?? .infinity)))
         // On the keyboard's middle, as Paste and Next keyboard, kept inside the strip.
         let midX = barMidX ?? bounds.width / 2
