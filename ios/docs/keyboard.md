@@ -959,6 +959,9 @@ every other layout and page (the keys narrow instead; at 320 pt, a Display Zoom 
 floating iPad, where that would leave 17.5 pt, the row's twelve keys share it evenly, shift
 and delete included). On the Duo, in every posture (folded upright and landscape, unfolded turned, and unfolded
 upright split or joined), delete is on row 4 (`KeyboardPosture.putsShiftAndDeleteOnBottomRow`),
+two thirds of its slot wide at the slot's outer edge, the space bar taking the third beside it
+(`KeyboardLayout.duoDeleteSpaceFraction`; touch targets split the gaps between keycaps there as
+everywhere, so a tap types the key drawn under it),
 and shift leads row 3 at the left edge across every letters layout (`KeyboardLayout.duoPutsShiftOnRow3`
 / `duoRow3LeadingKey`; on Dvorak, replacing `;` per owner Dec 6 2026: "replace that semicolon with
 the shift key while keeping everything else the same. So the shift key just moves there, and the

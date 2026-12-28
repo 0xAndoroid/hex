@@ -495,10 +495,9 @@ nonisolated struct TypingDecoder: Sendable {
         var pitch: CGSize
         /// The bottom letter row's centre, below which a tap may have been meant for space.
         var bottomRowY: CGFloat
-        /// The space bar's touch region as on the unsplit keyboard (on a split one, both
-        /// bars and the middle they meet across), or nil when unknown: a bottom-row tap
-        /// above it may have been meant for space. This follows hit targets, including the
-        /// Duo's shared inner third of Backspace.
+        /// The space bar's keycap as on the unsplit keyboard (on a split one, both bars and the
+        /// middle they meet across), or nil when unknown: a bottom-row tap above it may have
+        /// been meant for space.
         var space: CGRect?
 
         init(
@@ -524,7 +523,7 @@ nonisolated struct TypingDecoder: Sendable {
             var bottom: CGFloat = 0
             var space: CGRect?
             for key in layout.keys where key.kind == .space {
-                let minX = layout.unsplitX(key.hitFrame.minX), maxX = layout.unsplitX(key.hitFrame.maxX)
+                let minX = layout.unsplitX(key.frame.minX), maxX = layout.unsplitX(key.frame.maxX)
                 let bar = CGRect(x: minX, y: key.frame.minY, width: max(0, maxX - minX), height: key.frame.height)
                 space = space.map { $0.union(bar) } ?? bar
             }

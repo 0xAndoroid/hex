@@ -29,9 +29,10 @@ nonisolated extension KeyboardLayout {
     /// Row 4 on row 1's ten columns (`pitch` from `left`): the page key (123, or ABC on the 123
     /// pages) on the first and the globe on the second, or with no globe the emoji key there,
     /// or with neither the page key on both; shift on the third when `shiftOnBottomRow` is true,
-    /// otherwise that column goes to space. The space bar extends up to the eighth column; delete on the
-    /// eighth and half the ninth and return on the rest, one and a half letters each. Delete is
-    /// where it is in every language, layout, page and field. The Hex key, where Settings ›
+    /// otherwise that column goes to space. Delete's slot is the eighth column and half the ninth,
+    /// return the rest, one and a half letters each; the space bar runs up to delete, which keeps
+    /// the outer two thirds of its slot (`duoDeleteSpaceFraction`), so the bar takes the third
+    /// beside it. Delete is the same keycap in every language, layout, page and field. The Hex key, where Settings ›
     /// Keyboard › Hex key puts it in the row, and a field's extras the page's rows don't have
     /// (`/` in a URL field, `@` in an email field; `.` is on row 3, `duoRow3Period`) take a
     /// column each from the space bar, which keeps at least one.
@@ -66,7 +67,8 @@ nonisolated extension KeyboardLayout {
             row.append((.hex, spaceX, keyWidth, "hex"))
             spaceX += pitch
         }
-        let deleteX = column(7)
+        let deleteWidth = (1.5 * pitch - gap) * (1 - duoDeleteSpaceFraction)
+        let deleteX = column(8.5) - gap - deleteWidth
         var trailing = field.keysRightOfSpace(width: keyWidth).filter { !onPage.contains($0.0) }
         if placement == .rightOfSpace { trailing.append((.hex, keyWidth, "hex")) }
         // Two extras and the Hex key leave the bar one column, the least it gets.
@@ -77,7 +79,7 @@ nonisolated extension KeyboardLayout {
             row.append((kind, x, width, label))
             x += width + gap
         }
-        row.append((.delete, deleteX, 1.5 * pitch - gap, "delete"))
+        row.append((.delete, deleteX, deleteWidth, "delete"))
         row.append((.returnKey, column(8.5), right - column(8.5), "return"))
         return row
     }

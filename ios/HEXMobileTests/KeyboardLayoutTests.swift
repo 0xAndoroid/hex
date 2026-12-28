@@ -299,8 +299,9 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(x("g", right: true).minX, 563, accuracy: 1)
         XCTAssertEqual(x("z").minX, 171, accuracy: 1)
         XCTAssertEqual(x("q").width, 46.3, accuracy: 0.01)
-        // The space bars reach in as far as G and V, both halves' innermost keys; shift leads row 3 under q, delete
-        // sits just right of the right bar, one key wide each; return under p's end.
+        // The space bars reach in as far as G and V, both halves' innermost keys; shift leads row 3 under q, one key
+        // wide; delete sits just right of the right bar, two thirds of a key wide (the bar has the third beside it);
+        // return under p's end.
         XCTAssertEqual(x("shift").minX, x("q").minX, accuracy: 0.001)
         XCTAssertEqual(x("123").maxX + SplitGeometry.gap, x("space").minX, accuracy: 0.001)
         XCTAssertEqual(x("space").maxX, x("g").maxX, accuracy: 0.001)
@@ -309,7 +310,7 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(x("delete", right: true).maxX + SplitGeometry.gap, x("return", right: true).minX, accuracy: 0.001)
         XCTAssertEqual(x("return", right: true).maxX, x("p", right: true).maxX, accuracy: 0.001)
         XCTAssertEqual(x("shift").width, x("t").width, accuracy: 0.001)
-        XCTAssertEqual(x("delete", right: true).width, x("y", right: true).width, accuracy: 0.001)
+        XCTAssertEqual(x("delete", right: true).width, x("y", right: true).width * (1 - KeyboardLayout.duoDeleteSpaceFraction), accuracy: 0.001)
         // The strip sits over the right half, where Apple's predictions are.
         XCTAssertEqual(layout.stripFrame.minX + 75, 552.7, accuracy: 1)
     }
@@ -1179,7 +1180,7 @@ final class KeyboardLayoutTests: XCTestCase {
 
     /// On the split keyboard the space bars meet the middle, with shift (except on Dvorak)
     /// just left of the left one and delete right of the right one, as on the Duo's joined
-    /// keyboards: one key wide each, delete in one place in every language, layout, page and
+    /// keyboards: shift one key wide, delete the outer two thirds of a key's slot, delete in one place in every language, layout, page and
     /// field, whatever the globe and the Hex key, and shift in one place wherever the globe is
     /// the same; the bars reach in as far as the furthest key of the rows above; between the
     /// right bar and delete only a field's extras and the Hex key; no emoji key; the right space bar at least a key wide; no row reaching past the halves'
@@ -1188,7 +1189,7 @@ final class KeyboardLayoutTests: XCTestCase {
         let english = KeyboardLayout(width: 801, posture: .unfoldedWide, windowInset: 75)
         let reference = try XCTUnwrap(english.key(.delete)?.frame)
         let referenceReturn = try XCTUnwrap(english.key(.returnKey)?.frame)
-        XCTAssertEqual(reference.width, SplitGeometry.keyWidth, accuracy: 0.001)
+        XCTAssertEqual(reference.width, SplitGeometry.keyWidth * (1 - KeyboardLayout.duoDeleteSpaceFraction), accuracy: 0.001)
         XCTAssertEqual(reference.maxX + SplitGeometry.gap, referenceReturn.minX, accuracy: 0.001)
         XCTAssertEqual(referenceReturn.width, SplitGeometry.returnWidth, accuracy: 0.001)
         var expectedLeftSpaceMinX: [Bool: CGFloat] = [:]
@@ -1285,10 +1286,12 @@ final class KeyboardLayoutTests: XCTestCase {
         func rightSpace(_ layout: KeyboardLayout) throws -> KeyboardKey {
             try XCTUnwrap(layout.keys.first { $0.kind == .space && $0.frame.midX > layout.split!.middle })
         }
-        XCTAssertEqual(try rightSpace(english).frame.width, 169.1, accuracy: 0.001)
+        // Each takes the third of delete's slot beside it: 169.1 and 117.7 pt before.
+        let deleteThird = SplitGeometry.keyWidth * KeyboardLayout.duoDeleteSpaceFraction
+        XCTAssertEqual(try rightSpace(english).frame.width, 169.1 + deleteThird, accuracy: 0.001)
         let url = KeyboardLayout(width: 801, field: .url, posture: .unfoldedWide, windowInset: 75)
         XCTAssertEqual(try XCTUnwrap(url.key(.character("."))).row, 2)
-        XCTAssertEqual(try rightSpace(url).frame.width, 117.7, accuracy: 0.001)
+        XCTAssertEqual(try rightSpace(url).frame.width, 117.7 + deleteThird, accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(url.key(.character("/"))).frame.width, SplitGeometry.smallKeyWidth, accuracy: 0.001)
         let dvorakURL = KeyboardLayout(width: 801, field: .url, language: .english, letters: .dvorak, posture: .unfoldedWide, windowInset: 75)
         XCTAssertEqual(dvorakURL.keys.filter { $0.kind == .character(".") }.count, 1, "Dvorak's row 1 has the URL field's .")
@@ -1341,48 +1344,99 @@ final class KeyboardLayoutTests: XCTestCase {
         }
     }
 
-    /// Backspace's inner third is a space target on every Duo row-4 layout without changing
-    /// either drawn keycap. The remaining two thirds, including the centre and delete swipes,
-    /// stay Backspace.
-    func testDuoSpaceOwnsTheInnerThirdOfBackspaceHitRegion() throws {
-        let shapes: [(CGFloat, KeyboardOrientation, KeyboardPosture, CGFloat, Bool)] = [
-            (452, .portrait, .cover, 7, false),
-            (528, .landscape, .cover, 75, false),
-            (655, .portrait, .unfoldedTall, 7, false),
-            (801, .portrait, .unfoldedWide, 75, false),
-            (801, .portrait, .unfoldedWide, 75, true),
-        ]
-        for (width, orientation, posture, inset, joins) in shapes {
+    /// Every Duo posture: the space bar takes the inner third of delete's slot as drawn, not
+    /// only as touched. Delete keeps the slot's outer two thirds, flush with return as always,
+    /// the space bar runs up to it, and the touch boundary between them is the middle of the
+    /// gap between their keycaps, as on every other row.
+    func testDuoSpaceBarTakesTheInnerThirdOfDeletesSlot() throws {
+        let fraction = KeyboardLayout.duoDeleteSpaceFraction
+        for (width, orientation, posture, inset, joins) in Self.duoShapes {
             for layer in [KeyboardLayer.letters, .numbers, .symbols] {
                 let layout = KeyboardLayout(
                     width: width, orientation: orientation, layer: layer, language: .english,
                     letters: .dvorak, posture: posture, windowInset: inset, joinsUnfoldedKeyboard: joins
                 )
-                let postureName = joins ? "joined" : "split"
-                let name = "\(posture) \(postureName) \(layer)"
+                let name = "\(posture) \(joins ? "joined" : "split") \(layer)"
                 let delete = try XCTUnwrap(layout.key(.delete), name)
-                var spaceCandidate = layout.keys.filter { $0.kind == .space && $0.frame.midX < delete.frame.minX }
-                    .max { $0.frame.maxX < $1.frame.maxX }
-                if spaceCandidate == nil { spaceCandidate = try XCTUnwrap(layout.key(.space), name) }
-                let space = try XCTUnwrap(spaceCandidate, name)
-                let boundary = delete.frame.minX + delete.frame.width * KeyboardLayout.duoDeleteSpaceFraction
+                let returnKey = try XCTUnwrap(layout.key(.returnKey), name)
+                let space = try XCTUnwrap(
+                    layout.keys.filter { $0.kind == .space && $0.frame.maxX <= delete.frame.minX }.max { $0.frame.maxX < $1.frame.maxX },
+                    name
+                )
+                let letters = layout.keys.filter { $0.row == 0 && $0.character != nil }.sorted { $0.frame.minX < $1.frame.minX }
+                let gap = letters[1].frame.minX - letters[0].frame.maxX
+                let pitch = letters[1].frame.minX - letters[0].frame.minX
+                let slot = layout.isSplit ? SplitGeometry.keyWidth : 1.5 * pitch - gap
+                XCTAssertEqual(delete.frame.maxX, returnKey.frame.minX - gap, accuracy: 0.001, name)
+                XCTAssertEqual(delete.frame.width, slot * (1 - fraction), accuracy: 0.001, name)
+                XCTAssertEqual(space.frame.maxX, delete.frame.minX - gap, accuracy: 0.001, name)
+                let boundary = (space.frame.maxX + delete.frame.minX) / 2
                 XCTAssertEqual(space.hitFrame.maxX, boundary, accuracy: 0.001, name)
                 XCTAssertEqual(delete.hitFrame.minX, boundary, accuracy: 0.001, name)
-                let y = delete.frame.midY
-                XCTAssertEqual(layout.hitTest(CGPoint(x: boundary - 0.01, y: y))?.kind, .space, name)
-                XCTAssertEqual(layout.hitTest(CGPoint(x: boundary + 0.01, y: y))?.kind, .delete, name)
-                XCTAssertEqual(layout.hitTest(CGPoint(x: delete.frame.midX, y: y))?.kind, .delete, name)
-                XCTAssertEqual(layout.hitTest(CGPoint(x: delete.frame.maxX - 0.01, y: y))?.kind, .delete, name)
                 if layer == .letters {
+                    // The missed-space reading takes the bar as drawn, so it covers the third too.
                     let decoderSpace = try XCTUnwrap(TypingDecoder.Keys(layout: layout)?.space, name)
-                    XCTAssertEqual(decoderSpace.maxX, layout.unsplitX(boundary), accuracy: 0.001, name)
+                    XCTAssertEqual(decoderSpace.maxX, layout.unsplitX(space.frame.maxX), accuracy: 0.001, name)
                 }
             }
         }
-
-        XCTAssertFalse(KeyboardLayout.duoUsesDeleteSpaceBoundary(posture: .phone))
-        XCTAssertTrue(KeyboardLayout.duoUsesDeleteSpaceBoundary(posture: .cover))
     }
+
+    /// Drawing and touch come from one frame per key: on every Duo layout, a tap anywhere on a
+    /// drawn keycap (its centre, edges and corners) types that key and never a neighbour. The
+    /// emoji key alone takes taps only well inside its keycap, as Apple's does: its margins type
+    /// nothing, or space for the few points beside the space bar (`buildKeys`), so only its
+    /// centre is checked.
+    func testDuoKeysTakeTapsWhereTheyAreDrawn() {
+        let fields: [KeyboardFieldKind] = [.text, .webSearch, .url, .email]
+        let languages: [(KeyboardLanguage, KeyboardLetterLayout)] = [(.english, .dvorak), (.english, .qwerty), (.russian, .own)]
+        let placements: [HexKeyPlacement] = [.stripTrailing, .rightOfSpace, .leftOfSpace]
+        var checked = 0
+        for (width, orientation, posture, inset, joins) in Self.duoShapes {
+            for layer in [KeyboardLayer.letters, .numbers, .symbols] {
+                for field in fields {
+                    for (language, letters) in languages {
+                        for placement in placements {
+                            for (globe, emoji) in [(false, true), (true, false)] {
+                                let layout = KeyboardLayout(
+                                    width: width, orientation: orientation, layer: layer, field: field,
+                                    showsGlobe: globe, showsEmoji: emoji, language: language, letters: letters,
+                                    posture: posture, windowInset: inset, hexPlacement: placement, joinsUnfoldedKeyboard: joins
+                                )
+                                for key in layout.keys {
+                                    let f = key.frame.insetBy(dx: 0.25, dy: 0.25)
+                                    let points = key.kind == .emoji
+                                        ? [CGPoint(x: f.midX, y: f.midY)]
+                                        : [f.minX, f.midX, f.maxX].flatMap { x in [f.minY, f.midY, f.maxY].map { CGPoint(x: x, y: $0) } }
+                                    for point in points {
+                                        let hit = layout.hitTest(point)
+                                        let same = hit?.kind == key.kind && hit?.frame == key.frame
+                                        XCTAssertTrue(
+                                            same,
+                                            "\(posture) \(joins ? "joined" : "split") \(layer) \(field) \(letters) \(placement) globe=\(globe): "
+                                                + "\(key.label) drawn at \(key.frame) but \(point) types \(hit?.label ?? "nothing")"
+                                        )
+                                        checked += 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 100_000)
+    }
+
+    /// The Duo's postures: folded upright and landscape, unfolded turned, unfolded upright split
+    /// and joined.
+    private static let duoShapes: [(CGFloat, KeyboardOrientation, KeyboardPosture, CGFloat, Bool)] = [
+        (452, .portrait, .cover, 7, false),
+        (528, .landscape, .cover, 75, false),
+        (655, .portrait, .unfoldedTall, 7, false),
+        (801, .portrait, .unfoldedWide, 75, false),
+        (801, .portrait, .unfoldedWide, 75, true),
+    ]
 
     /// The Duo's joined keyboards (folded either way up, unfolded and turned, and unfolded
     /// upright joined): delete stays on row 4; Dvorak shift and the 123/#+= toggle lead row 3
@@ -1404,8 +1458,9 @@ final class KeyboardLayoutTests: XCTestCase {
             let left = english.metrics.side
             let reference = try XCTUnwrap(english.key(.delete)).frame
             let column2X = left + 2 * pitch
-            XCTAssertEqual(reference.minX, left + 7 * pitch, accuracy: 0.001, describe(english))
-            XCTAssertEqual(reference.width, 1.5 * pitch - gap, accuracy: 0.001, describe(english))
+            let slot = 1.5 * pitch - gap
+            XCTAssertEqual(reference.minX, left + 7 * pitch + slot * KeyboardLayout.duoDeleteSpaceFraction, accuracy: 0.001, describe(english))
+            XCTAssertEqual(reference.width, slot * (1 - KeyboardLayout.duoDeleteSpaceFraction), accuracy: 0.001, describe(english))
             for language in KeyboardLanguage.allCases {
                 for letters in language.letterLayouts {
                     for layer in layers {

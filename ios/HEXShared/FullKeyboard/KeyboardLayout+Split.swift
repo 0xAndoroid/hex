@@ -110,10 +110,13 @@ extension KeyboardLayout {
 
         // Right half: a space bar from the inner end, the field's extras the page doesn't already
         // have (the letters' `.` is on row 3, or Dvorak's row 1, and the 123 page has `. / @`),
-        // Hex (when it sits in the row), delete, one key wide, and return in the corner, as the joined keyboards order them.
-        // Delete and return keep their places; the space bar keeps at least a key's width, and
-        // where the extras and Hex would leave it less (a URL or email field), they narrow alike.
-        let deleteX = right - G.returnWidth - G.gap - G.keyWidth
+        // Hex (when it sits in the row), delete and return in the corner, as the joined keyboards order them.
+        // Delete keeps the outer two thirds of a key's slot (`duoDeleteSpaceFraction`), so the
+        // row before it takes the inner third, and return keeps its place; the space bar keeps at
+        // least a key's width, and where the extras and Hex would leave it less (a URL or email
+        // field), they narrow alike.
+        let deleteWidth = G.keyWidth * (1 - Self.duoDeleteSpaceFraction)
+        let deleteX = right - G.returnWidth - G.gap - deleteWidth
         let onPage = Set(drawn.filter { (0..<3).contains($0.row) }.map(\.kind))
         var between = field.keysRightOfSpace(width: G.smallKeyWidth).filter { !onPage.contains($0.0) }
         if !placement.isInStrip {
@@ -129,7 +132,7 @@ extension KeyboardLayout {
             add(kind, row: 3, x: x, w: w * scale, label: label, rightHalf: true)
             x += w * scale + G.gap
         }
-        add(.delete, row: 3, x: deleteX, w: G.keyWidth, label: "delete", rightHalf: true)
+        add(.delete, row: 3, x: deleteX, w: deleteWidth, label: "delete", rightHalf: true)
         add(.returnKey, row: 3, x: right - G.returnWidth, w: G.returnWidth, label: "return", rightHalf: true)
 
         // Settings › Labs › Comma and period keys: a comma just left of the left half's
@@ -155,22 +158,11 @@ extension KeyboardLayout {
                 for (i, item) in items.enumerated() {
                     let x0 = i == 0 ? (half ? item.frame.minX - G.gap / 2 : 0) : (items[i - 1].frame.maxX + item.frame.minX) / 2
                     let x1 = i == items.count - 1 ? (half ? width : item.frame.maxX + G.gap / 2) : (item.frame.maxX + items[i + 1].frame.minX) / 2
-                    var hit = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
-                    if row == 3, Self.duoUsesDeleteSpaceBoundary(posture: .unfoldedWide) {
-                        if item.kind == .space, i + 1 < items.count, items[i + 1].kind == .delete {
-                            hit.size.width = items[i + 1].frame.minX + items[i + 1].frame.width * Self.duoDeleteSpaceFraction - hit.minX
-                        } else if item.kind == .delete, i > 0, items[i - 1].kind == .space {
-                            let boundary = item.frame.minX + item.frame.width * Self.duoDeleteSpaceFraction
-                            let maxX = hit.maxX
-                            hit.origin.x = boundary
-                            hit.size.width = maxX - boundary
-                        }
-                    }
                     keys.append(KeyboardKey(
                         kind: item.kind,
                         row: row,
                         frame: item.frame,
-                        hitFrame: hit,
+                        hitFrame: CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0),
                         label: item.label,
                         shifted: item.shifted
                     ))
