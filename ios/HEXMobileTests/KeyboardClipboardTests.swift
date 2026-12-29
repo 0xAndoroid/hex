@@ -160,7 +160,7 @@ final class KeyboardClipboardTests: XCTestCase {
         pasteboard.string = "482913"
         XCTAssertEqual(offer(canSwitch: true), .code(canPaste: true))
         XCTAssertEqual(offer(canSwitch: false), .code(canPaste: true, opensList: true), "a copied code still pastes")
-        XCTAssertEqual(FullKeyboardView(model: KeyboardViewModel(), target: FixtureTextTarget()).currentPosture, .phone, "an iPhone knows at once")
+        XCTAssertEqual(FullKeyboardView(model: KeyboardViewModel(), target: FixtureTextTarget()).currentPosture, FullKeyboardView.isFoldable ? nil : .phone, "an iPhone knows at once, the Duo once it has a window")
     }
 
     /// TestFlight build 56: ChatGPT's and Capy's message boxes kept Paste and Code from Messages
