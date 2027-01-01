@@ -29,10 +29,13 @@ enum ContainingAppOpener {
         }
         let implementation = application.method(for: selector)
         let open = unsafeBitCast(implementation, to: OpenFunction.self)
-        let block: OpenCompletion? = completion.map { callback in
-            { succeeded in
+        let block: OpenCompletion?
+        if let callback = completion {
+            block = { succeeded in
                 Task { @MainActor in callback(succeeded) }
             }
+        } else {
+            block = nil
         }
         open(application, selector, url as NSURL, NSDictionary(), block)
         return true
